@@ -1,12 +1,11 @@
-import { describe, test, expect, beforeAll, beforeEach } from "vitest"
-import { fleetTransports } from "../../src/modules/fleet-transports/paths.js"
-import { createNetworkLeg } from "../factory/network-leg.factory.js"
-import { FastifyInstance } from "fastify"
-import { createUser } from "../factory/user.factory.js"
-import { PhysicalVehicleStatus, UserRole } from "@prisma/client"
-import { createFleetTransport } from "../factory/fleet-transport.factory.js"
-import { createPhysicalVehicle } from "../factory/vehicles.factory.js"
-
+import { describe, test, expect, beforeAll, beforeEach } from 'vitest'
+import { fleetTransports } from '#modules/fleet-transports/paths.js'
+import { createNetworkLeg } from '#factory/network-leg.factory.js'
+import { FastifyInstance } from 'fastify'
+import { createUser } from '#factory/user.factory.js'
+import { PhysicalVehicleStatus, UserRole } from '@prisma/client'
+import { createFleetTransport } from '#factory/fleet-transport.factory.js'
+import { createPhysicalVehicle } from '#factory/vehicles.factory.js'
 
 describe('Fleet Transport Domain', () => {
   let app: FastifyInstance
@@ -18,7 +17,7 @@ describe('Fleet Transport Domain', () => {
 
   beforeEach(async () => {
     const { token: adminToken } = await createUser(app, UserRole.Admin)
-    headers = { authorization: `Bearer ${adminToken}` };
+    headers = { authorization: `Bearer ${adminToken}` }
   })
 
   describe('Fleet Transport Domain - Module Management', () => {
@@ -47,14 +46,14 @@ describe('Fleet Transport Domain', () => {
       const payload = {
         vehicleId: physicalVehicle.id,
         networkLegId: networkLeg.id,
-        scheduledTime: "2026-10-21T08:00:00.000Z",
+        scheduledTime: '2026-10-21T08:00:00.000Z'
       }
 
       const response = await app.inject({
         method: 'POST',
         url: fleetTransports.store,
         headers,
-        body: payload,
+        body: payload
       })
 
       const body = response.json()
@@ -66,7 +65,7 @@ describe('Fleet Transport Domain', () => {
         vehicleId: payload.vehicleId,
         networkLegId: payload.networkLegId,
         createdAt: expect.any(String),
-        updatedAt: expect.any(String),
+        updatedAt: expect.any(String)
       })
     })
 
@@ -85,7 +84,7 @@ describe('Fleet Transport Domain', () => {
       expect(body.message).toBe('Fleet Transport retrieved successfully.')
       expect(body.data).toMatchObject({
         id: createdSchedule.id,
-        vehicleId: createdSchedule.vehicleId,
+        vehicleId: createdSchedule.vehicleId
       })
     })
 
@@ -94,14 +93,14 @@ describe('Fleet Transport Domain', () => {
       const createdSchedule = await createFleetTransport(app)
 
       const updatePayload = {
-        vehicleId: physicalVehicle.id,
+        vehicleId: physicalVehicle.id
       }
 
       const response = await app.inject({
         method: 'PUT',
         url: fleetTransports.update(createdSchedule.id),
         headers,
-        body: updatePayload,
+        body: updatePayload
       })
 
       const body = response.json()
@@ -110,7 +109,7 @@ describe('Fleet Transport Domain', () => {
       expect(body.message).toBe('Fleet Transport updated successfully.')
       expect(body.data).toMatchObject({
         id: createdSchedule.id,
-        vehicleId: updatePayload.vehicleId,
+        vehicleId: updatePayload.vehicleId
       })
     })
 
@@ -120,7 +119,7 @@ describe('Fleet Transport Domain', () => {
       const response = await app.inject({
         method: 'DELETE',
         url: fleetTransports.delete(createdSchedule.id),
-        headers,
+        headers
       })
 
       const body = response.json()
@@ -129,7 +128,7 @@ describe('Fleet Transport Domain', () => {
       expect(body.message).toBe('Fleet Transport deleted successfully.')
 
       const deletedRecord = await app.prisma.fleetTransport.findUnique({
-        where: { id: createdSchedule.id },
+        where: { id: createdSchedule.id }
       })
       expect(deletedRecord).toBeNull()
     })
@@ -141,14 +140,14 @@ describe('Fleet Transport Domain', () => {
       await app.inject({
         method: 'PATCH',
         url: fleetTransports.dispatch(createdSchedule.id),
-        headers,
+        headers
       })
 
       // Then arrive it
       const response = await app.inject({
         method: 'PATCH',
         url: fleetTransports.arrive(createdSchedule.id),
-        headers,
+        headers
       })
 
       const body = response.json()
@@ -170,22 +169,27 @@ describe('Fleet Transport Domain', () => {
 
       const response = await app.inject({
         method: 'POST',
-        url: fleetTransports.telemetry.url.replace(':id', String(createdSchedule.id)),
+        url: fleetTransports.telemetry.url.replace(
+          ':id',
+          String(createdSchedule.id)
+        ),
         headers,
-        body: telemetryPayload,
+        body: telemetryPayload
       })
 
       const body = response.json()
 
       expect(response.statusCode).toBe(201)
-      expect(body.message).toBe('Fleet Transport Telemetry recorded successfully.')
+      expect(body.message).toBe(
+        'Fleet Transport Telemetry recorded successfully.'
+      )
       expect(body.data).toMatchObject({
         id: expect.any(Number),
         physicalVehicleId: createdSchedule.vehicleId,
         longitude: telemetryPayload.longitude,
         latitude: telemetryPayload.latitude,
         speed: telemetryPayload.speed,
-        heading: telemetryPayload.heading,
+        heading: telemetryPayload.heading
       })
     })
   })
@@ -198,7 +202,7 @@ describe('Fleet Transport Domain', () => {
         const response = await app.inject({
           method: 'PATCH',
           url: fleetTransports.dispatch(fleetTransport.id),
-          headers,
+          headers
         })
 
         const body = response.json()
@@ -215,15 +219,11 @@ describe('Fleet Transport Domain', () => {
     })
 
     describe('State Transition: Arrived', () => {
-      test('PATCH /fleet-transports/:id/arrive:', async () => {
-
-      })
+      test('PATCH /fleet-transports/:id/arrive:', async () => {})
     })
 
     describe('State Transition: Returned', () => {
-      test('PATCH /fleet-transports/:id/return:', async () => {
-
-      })
+      test('PATCH /fleet-transports/:id/return:', async () => {})
     })
   })
 })

@@ -1,9 +1,25 @@
-import { FastifyInstance } from "fastify";
-import { CreateSortationBatchBody, UpdateSortationBatchBody } from "../schemas/sorting-batch.schema.js";
-import parseId from "#commons/utils/id-parser.js";
-import { MasterBag, MasterBagStatus, ParcelStatus, SortingBatchStatus } from "@prisma/client";
-import { generateMasterBagCode, getOrCreateActiveMasterBag } from "./master-bag.service.js";
-import { generateEventDescription } from "../../parcel-logs (TBD)/logisticsEventDictionary.js";
+import { FastifyInstance } from 'fastify'
+import {
+  MasterBagStatus,
+  ParcelStatus,
+  SortingBatchStatus
+} from '@prisma/client'
+import {
+  generateMasterBagCode,
+  getOrCreateActiveMasterBag
+} from './master-bag.service.js'
+import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
+import { generateMasterBagEventDescription } from '../states/master-bag.state.js'
+import {
+  CancelSortingBatchBody,
+  type StoreSortingBatchBody,
+  type UpdateSortingBatchBody
+} from '../schemas/sorting-batch.schema.js'
+import { generateSortingBatchEventDescription } from '../states/sorting-batch.state.js'
+
+const MAX_BAG_WEIGHT_G = 30000 // 30kg limit
+const MAX_BAG_VOLUME_CBM = 0.03 // 30ltr limit
+const MAX_BAG_PARCELS = 50
 
 // [FACILITY_CODE]-[YYYYMMDD]-[SHIFT_CODE]-[SEQUENCE]
 export async function generateBatchCode(
@@ -14,30 +30,28 @@ export async function generateBatchCode(
   const facility = await fastify.prisma.facility.findUniqueOrThrow({
     where: { id: facilityId },
     select: { code: true }
-  });
+  })
 
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  const dateStr = `${year}${month}${day}`;
-
-  const prefix = `${facility.code}-${dateStr}-${shift}`;
+  const today = new Date()
+  const year = today.getFullYear()
+  const month = String(today.getMonth() + 1).padStart(2, '0')
+  const day = String(today.getDate()).padStart(2, '0')
+  const prefix = `${facility.code}-${year}${month}${day}-${shift}`
 
   const countToday = await fastify.prisma.sortingBatch.count({
     where: {
       code: {
-        startsWith: prefix,
-      },
-    },
-  });
+        startsWith: prefix
+      }
+    }
+  })
 
-  const sequence = String(countToday + 1).padStart(3, '0');
+  const sequence = String(countToday + 1).padStart(3, '0')
 
-  return `${prefix}-${sequence}`;
+  return `${prefix}-${sequence}`
 }
 
-export async function getDashboardData(fastify: FastifyInstance) {
+export async function indexSortingBatch(fastify: FastifyInstance) {
   const sortingBatches = await fastify.prisma.sortingBatch.findMany({
     include: {
       facility: true,
@@ -46,53 +60,33 @@ export async function getDashboardData(fastify: FastifyInstance) {
       }
     },
     orderBy: { createdAt: 'desc' }
-  });
-
-  const sortingBatchTypes = Object.values(SortingBatchStatus)
+  })
 
   return {
     sortingBatches,
-    sortingBatchTypes
+    sortingBatchTypes: Object.values(SortingBatchStatus)
   }
 }
 
-export async function getSortingBatches(fastify: FastifyInstance) {
-  return await fastify.prisma.sortingBatch.findMany({
-    include: {
-      facility: true,
-      _count: {
-        select: { masterBags: true, looseParcels: true }
-      }
-    },
-    orderBy: { createdAt: 'desc' }
-  });
-}
-
-export async function createSortingBatch(
+export async function storeSortingBatch(
   fastify: FastifyInstance,
-  data: CreateSortationBatchBody
+  data: StoreSortingBatchBody
 ) {
-  const { startTime, endTime, cutOffTime, facilityId, status } = data
-  let code = `BATCH-${Date.now()}`
-
-  if (facilityId) {
-    code = await generateBatchCode(fastify, facilityId, 'NIGHT')
-  }
+  const { startTime, endTime, cutOffTime, facilityId } = data
+  const code = await generateBatchCode(fastify, facilityId, 'NIGHT')
 
   return await fastify.prisma.sortingBatch.create({
     data: {
       code,
-      startTime: startTime ?? undefined,
-      endTime: endTime ?? undefined,
-      cutOffTime,
-      facilityId,
-      status: status ? (status as SortingBatchStatus) : undefined,
-    },
+      startTime: startTime ? new Date(startTime) : undefined,
+      endTime: endTime ? new Date(endTime) : undefined,
+      cutOffTime: new Date(cutOffTime),
+      facilityId
+    }
   })
 }
 
-export async function getSortingBatchById(fastify: FastifyInstance, idParam: string) {
-  const id = parseId(idParam)
+export async function showSortingBatch(fastify: FastifyInstance, id: number) {
   return await fastify.prisma.sortingBatch.findUniqueOrThrow({
     where: { id },
     include: {
@@ -100,136 +94,178 @@ export async function getSortingBatchById(fastify: FastifyInstance, idParam: str
       masterBags: true,
       looseParcels: true
     }
-  });
+  })
 }
 
-export async function simulateScannerTunnelPass(fastify: FastifyInstance, trackingNumber: string) {
-  const MAX_BAG_WEIGHT_G = 30000; // 30kg limit
-  const MAX_BAG_VOLUME_CBM = 0.03; // 30ltr limit
-  const MAX_BAG_PARCELS = 50;
+export async function updateSortingBatch(
+  fastify: FastifyInstance,
+  id: number,
+  data: UpdateSortingBatchBody
+) {
+  const { startTime, endTime, cutOffTime, facilityId, status, completedAt } =
+    data
 
+  return await fastify.prisma.sortingBatch.update({
+    where: { id },
+    data: {
+      ...(startTime !== undefined && {
+        startTime: startTime ? new Date(startTime) : null
+      }),
+      ...(endTime !== undefined && {
+        endTime: endTime ? new Date(endTime) : null
+      }),
+      ...(cutOffTime !== undefined && {
+        cutOffTime: new Date(cutOffTime)
+      }),
+      ...(facilityId !== undefined && { facilityId }),
+      ...(status !== undefined && { status }),
+      ...(completedAt !== undefined && {
+        completedAt: completedAt ? new Date(completedAt) : null
+      })
+    }
+  })
+}
+
+export async function deleteSortingBatch(fastify: FastifyInstance, id: number) {
+  return await fastify.prisma.sortingBatch.delete({
+    where: { id }
+  })
+}
+
+export async function tunnelScanSortingBatch(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
   const activeSortingBatch = await fastify.prisma.sortingBatch.findFirst({
     where: { status: SortingBatchStatus.Active }
   })
   if (!activeSortingBatch) {
-    throw new Error("No active Sorting Batch is created.")
+    throw new Error('No active Sorting Batch is created.')
   }
 
   const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
     where: { trackingNumber },
     include: { destinationFacility: true }
-  });
+  })
   if (!parcel.currentFacilityId) {
-    throw new Error("Parcel doesn't have a current facility...")
+    throw new Error("Parcel doesn't have a current facility.")
   }
+
   const currentFacilityId = parcel.currentFacilityId
-  const facility = await fastify.prisma.facility.findFirstOrThrow({
+  const facility = await fastify.prisma.facility.findUniqueOrThrow({
     where: { id: currentFacilityId }
   })
+
   const routingPipelineSegments = parcel.routingPipelineCache.split(' > ')
-  let nextFacilityCode = null
-  for (const [idx, code] of routingPipelineSegments.entries()) {
-    if (code === facility.code && idx < routingPipelineSegments.length - 1) {
-      nextFacilityCode = routingPipelineSegments[idx + 1]
-      break
-    }
-  }
+  const currentIdx = routingPipelineSegments.indexOf(facility.code)
+  const nextFacilityCode =
+    currentIdx !== -1 && currentIdx < routingPipelineSegments.length - 1
+      ? routingPipelineSegments[currentIdx + 1]
+      : null
+
   if (!nextFacilityCode) {
-    throw new Error("Failed to identify next facility...")
+    throw new Error('Failed to identify next facility.')
   }
+
   const nextFacility = await fastify.prisma.facility.findFirst({
     where: { code: nextFacilityCode }
   })
   if (!nextFacility) {
-    throw new Error("Next Facility doesn't exist...")
+    throw new Error("Next Facility doesn't exist.")
   }
 
-  // Slight realistic jitter (e.g. between -5% and +5%) to original specs
-  const jitterFactor = () => (Math.random() * 0.1) + 0.95; // Multiplier between 0.95 and 1.05
+  // Slight realistic jitter (between -5% and +5%) to declared specs
+  const jitterFactor = () => Math.random() * 0.1 + 0.95
+  const simulatedWeightGrams = Math.round(parcel.weightGrams * jitterFactor())
+  const lengthCm = Number((parcel.lengthCm * jitterFactor()).toFixed(1))
+  const widthCm = Number((parcel.widthCm * jitterFactor()).toFixed(1))
+  const heightCm = Number((parcel.heightCm * jitterFactor()).toFixed(1))
+  const calculatedCbm = Number(
+    ((lengthCm * widthCm * heightCm) / 1000000).toFixed(4)
+  )
 
-  const simulatedWeightGrams = Math.round(parcel.weightGrams * jitterFactor());
-  const lengthCm = Number((parcel.lengthCm * jitterFactor()).toFixed(1));
-  const widthCm = Number((parcel.widthCm * jitterFactor()).toFixed(1));
-  const heightCm = Number((parcel.heightCm * jitterFactor()).toFixed(1));
-  const calculatedCbm = Number(((lengthCm * widthCm * heightCm) / 1000000).toFixed(4));
-
-
-  let activeMasterBag: MasterBag
-
-  activeMasterBag = await getOrCreateActiveMasterBag(
+  const initialActiveBag = await getOrCreateActiveMasterBag(
     fastify,
     activeSortingBatch.id,
     currentFacilityId,
     nextFacility.id
-  );
+  )
 
-  if (activeMasterBag.totalWeight + simulatedWeightGrams > MAX_BAG_WEIGHT_G || activeMasterBag.totalCbm + calculatedCbm > MAX_BAG_VOLUME_CBM || activeMasterBag.totalParcels >= MAX_BAG_PARCELS) {
-    if (activeMasterBag.status !== MasterBagStatus.Open) {
-      throw new Error("Active Master Bag cannot transition to Full...")
-    }
+  const shouldRolloverBag =
+    initialActiveBag.totalWeight + simulatedWeightGrams > MAX_BAG_WEIGHT_G ||
+    initialActiveBag.totalCbm + calculatedCbm > MAX_BAG_VOLUME_CBM ||
+    initialActiveBag.totalParcels >= MAX_BAG_PARCELS
 
-    await fastify.prisma.masterBag.update({
-      where: { id: activeMasterBag.id },
-      data: {
-        status: MasterBagStatus.Full,
-      }
-    });
-    await fastify.prisma.masterBagLog.create({
-      data: {
-        masterBagId: activeMasterBag.id,
-        status: MasterBagStatus.Full
-      }
-    })
-    const masterBagParcels = (await fastify.prisma.masterBag.findUniqueOrThrow({
-      where: { id: activeMasterBag.id },
-      include: { parcels: true }
-    })).parcels
-
-    const parcelIds = masterBagParcels.map((p) => p.id)
-    await fastify.prisma.parcel.updateMany({
-      where: { id: { in: parcelIds } },
-      data: {
-        status: ParcelStatus.Bagged
-      }
-    })
-    for (const id of parcelIds) {
-      await fastify.prisma.parcelLog.create({
-        data: {
-          parcelId: id,
-          status: ParcelStatus.Bagged,
-          description: generateEventDescription({ status: ParcelStatus.Bagged })
-        }
-      })
-    }
-
-    const code = await generateMasterBagCode(fastify, currentFacilityId);
-
-    activeMasterBag = await fastify.prisma.masterBag.create({
-      data: {
-        code,
-        sortingBatchId: activeSortingBatch.id,
-        currentFacilityId,
-        nextFacilityId: nextFacility.id,
-      }
-    });
-  }
-
-  await fastify.prisma.masterBag.update({
-    where: { id: activeMasterBag.id },
-    data: {
-      totalParcels: { increment: 1 },
-      totalWeight: { increment: simulatedWeightGrams },
-      totalCbm: { increment: calculatedCbm }
-    }
-  });
-
-  // Sortation Batch -> Master Bag -> Parcel
-  await fastify.prisma.parcel.update({
-    where: { id: parcel.id },
-    data: { masterBagId: activeMasterBag.id }
-  })
+  const nextBagCode = shouldRolloverBag
+    ? await generateMasterBagCode(fastify, currentFacilityId)
+    : null
 
   const auditedParcel = await fastify.prisma.$transaction(async (tx) => {
+    let targetMasterBagId = initialActiveBag.id
+
+    if (shouldRolloverBag && nextBagCode) {
+      if (initialActiveBag.status !== MasterBagStatus.Open) {
+        throw new Error('Active Master Bag cannot transition to Full.')
+      }
+
+      await tx.masterBag.update({
+        where: { id: initialActiveBag.id },
+        data: { status: MasterBagStatus.Full }
+      })
+
+      await tx.masterBagLog.create({
+        data: {
+          masterBagId: initialActiveBag.id,
+          status: MasterBagStatus.Full,
+          description: generateMasterBagEventDescription({
+            status: MasterBagStatus.Full
+          })
+        }
+      })
+
+      const fullBagParcels = await tx.parcel.findMany({
+        where: { masterBagId: initialActiveBag.id },
+        select: { id: true }
+      })
+
+      const parcelIds = fullBagParcels.map((p) => p.id)
+      if (parcelIds.length > 0) {
+        await tx.parcel.updateMany({
+          where: { id: { in: parcelIds } },
+          data: { status: ParcelStatus.Bagged }
+        })
+        await tx.parcelLog.createMany({
+          data: parcelIds.map((parcelId) => ({
+            parcelId,
+            status: ParcelStatus.Bagged,
+            description: generateParcelEventDescription({
+              status: ParcelStatus.Bagged
+            })
+          }))
+        })
+      }
+
+      const newMasterBag = await tx.masterBag.create({
+        data: {
+          code: nextBagCode,
+          sortingBatchId: activeSortingBatch.id,
+          currentFacilityId,
+          nextFacilityId: nextFacility.id
+        }
+      })
+
+      targetMasterBagId = newMasterBag.id
+    }
+
+    await tx.masterBag.update({
+      where: { id: targetMasterBagId },
+      data: {
+        totalParcels: { increment: 1 },
+        totalWeight: { increment: simulatedWeightGrams },
+        totalCbm: { increment: calculatedCbm }
+      }
+    })
+
     const auditLog = await tx.parcelAuditLog.upsert({
       where: { parcelId: parcel.id },
       update: {
@@ -237,7 +273,7 @@ export async function simulateScannerTunnelPass(fastify: FastifyInstance, tracki
         lengthCm,
         widthCm,
         heightCm,
-        calculatedCbm,
+        calculatedCbm
       },
       create: {
         parcelId: parcel.id,
@@ -245,14 +281,17 @@ export async function simulateScannerTunnelPass(fastify: FastifyInstance, tracki
         lengthCm,
         widthCm,
         heightCm,
-        calculatedCbm,
+        calculatedCbm
       }
-    });
+    })
 
     await tx.parcel.update({
       where: { id: parcel.id },
-      data: { status: ParcelStatus.Sorting }
-    });
+      data: {
+        masterBagId: targetMasterBagId,
+        status: ParcelStatus.Sorting
+      }
+    })
 
     await tx.parcelLog.create({
       data: {
@@ -260,48 +299,146 @@ export async function simulateScannerTunnelPass(fastify: FastifyInstance, tracki
         status: ParcelStatus.Sorting,
         description: `Automated scanner tunnel audit: Measured Weight ${simulatedWeightGrams}g (Declared: ${parcel.weightGrams}g), Dims ${lengthCm}x${widthCm}x${heightCm}cm.`
       }
-    });
+    })
 
-    return auditLog;
-  });
+    return auditLog
+  })
 
   return {
-    tunnelSensorStatus: "SUCCESS",
-    hardwareMessage: `Parcel routed to Chute for facility: ${nextFacility?.name || 'Main Hub'}`,
+    tunnelSensorStatus: 'SUCCESS',
+    hardwareMessage: `Parcel routed to Chute for facility: ${nextFacility.name || 'Main Hub'}`,
     data: {
       auditedParcel,
-      nextFacilityCode,
+      nextFacilityCode
     }
-  };
+  }
 }
 
-export async function updateSortingBatch(
-  fastify: FastifyInstance,
-  idParam: string,
-  data: UpdateSortationBatchBody
-) {
-  const id = parseId(idParam)
-  const { startTime, endTime, facilityId, status, completedAt } = data
-
-  return await fastify.prisma.sortingBatch.update({
+export async function activeSortingBatch(fastify: FastifyInstance, id: number) {
+  const batch = await fastify.prisma.sortingBatch.findUniqueOrThrow({
     where: { id },
-    data: {
-      ...(startTime !== undefined && { startTime: startTime ? new Date(startTime) : null }),
-      ...(endTime !== undefined && { endTime: endTime ? new Date(endTime) : null }),
-      ...(facilityId && { facilityId }),
-      ...(status && { status: status as SortingBatchStatus }),
-      ...(completedAt !== undefined && { completedAt: completedAt ? new Date(completedAt) : null }),
-    },
+    include: { facility: true }
+  })
+
+  if (batch.status !== SortingBatchStatus.Scheduled) {
+    throw new Error(
+      `Invalid State Transition: Sorting Batch '${batch.code}' cannot transition from '${batch.status}' to '${SortingBatchStatus.Active}'.`
+    )
+  }
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedBatch = await tx.sortingBatch.update({
+      where: { id: batch.id },
+      data: {
+        status: SortingBatchStatus.Active,
+        startTime: batch.startTime ?? new Date()
+      }
+    })
+
+    await tx.sortingBatchLog.create({
+      data: {
+        sortingBatchId: batch.id,
+        status: SortingBatchStatus.Active,
+        description: generateSortingBatchEventDescription({
+          status: SortingBatchStatus.Active,
+          batchCode: batch.code,
+          facilityName: batch.facility.name
+        })
+      }
+    })
+
+    return updatedBatch
   })
 }
 
-export async function deleteSortingBatch(
+export async function completeSortingBatch(
   fastify: FastifyInstance,
-  idParam: string
+  id: number
 ) {
-  const id = parseId(idParam)
-
-  return await fastify.prisma.sortingBatch.delete({
+  const batch = await fastify.prisma.sortingBatch.findUniqueOrThrow({
     where: { id },
+    include: {
+      masterBags: { select: { totalParcels: true } },
+      _count: { select: { looseParcels: true } }
+    }
+  })
+
+  if (batch.status !== SortingBatchStatus.Active) {
+    throw new Error(
+      `Invalid State Transition: Sorting Batch '${batch.code}' cannot transition from '${batch.status}' to '${SortingBatchStatus.Completed}'. Activate it first.`
+    )
+  }
+
+  const baggedParcelsCount = batch.masterBags.reduce(
+    (sum, bag) => sum + bag.totalParcels,
+    0
+  )
+  const totalParcels = baggedParcelsCount + batch._count.looseParcels
+  const now = new Date()
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedBatch = await tx.sortingBatch.update({
+      where: { id: batch.id },
+      data: {
+        status: SortingBatchStatus.Completed,
+        completedAt: now,
+        endTime: batch.endTime ?? now
+      }
+    })
+
+    await tx.sortingBatchLog.create({
+      data: {
+        sortingBatchId: batch.id,
+        status: SortingBatchStatus.Completed,
+        description: generateSortingBatchEventDescription({
+          status: SortingBatchStatus.Completed,
+          batchCode: batch.code,
+          totalParcels
+        })
+      }
+    })
+
+    return updatedBatch
+  })
+}
+
+export async function cancelSortingBatch(
+  fastify: FastifyInstance,
+  id: number,
+  data?: CancelSortingBatchBody
+) {
+  const batch = await fastify.prisma.sortingBatch.findUniqueOrThrow({
+    where: { id }
+  })
+
+  if (
+    batch.status === SortingBatchStatus.Completed ||
+    batch.status === SortingBatchStatus.Cancelled
+  ) {
+    throw new Error(
+      `Invalid State Transition: Sorting Batch '${batch.code}' cannot transition from '${batch.status}' to '${SortingBatchStatus.Cancelled}'.`
+    )
+  }
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedBatch = await tx.sortingBatch.update({
+      where: { id: batch.id },
+      data: {
+        status: SortingBatchStatus.Cancelled
+      }
+    })
+
+    await tx.sortingBatchLog.create({
+      data: {
+        sortingBatchId: batch.id,
+        status: SortingBatchStatus.Cancelled,
+        description: generateSortingBatchEventDescription({
+          status: SortingBatchStatus.Cancelled,
+          reason: data?.reason
+        })
+      }
+    })
+
+    return updatedBatch
   })
 }

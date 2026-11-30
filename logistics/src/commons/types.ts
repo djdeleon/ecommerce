@@ -1,4 +1,4 @@
 export interface Coordinates {
-  longitude: string;
-  latitude: string;
+  longitude: string
+  latitude: string
 }

@@ -1,4 +1,4 @@
-import { Type, Static } from '@sinclair/typebox';
+import { Type, Static } from '@sinclair/typebox'
 
 export const BaseParcelBodySchema = Type.Object({
   // Dimensions & Valuation
@@ -19,19 +19,19 @@ export const BaseParcelBodySchema = Type.Object({
   recipientCoordinates: Type.Optional(
     Type.Object({
       lat: Type.Number({ minimum: -90, maximum: 90 }),
-      lng: Type.Number({ minimum: -180, maximum: 180 }),
+      lng: Type.Number({ minimum: -180, maximum: 180 })
     })
   ),
 
   // Handoff Method
   handoffType: Type.Union([
     Type.Literal('CourierPickup'),
-    Type.Literal('SenderDropoff'),
-  ]),
-});
+    Type.Literal('SenderDropoff')
+  ])
+})
 
 export const ParcelParamsSchema = Type.Object({
-  id: Type.String(),
-});
+  id: Type.String()
+})
 
-export type ParcelParams = Static<typeof ParcelParamsSchema>;
+export type ParcelParams = Static<typeof ParcelParamsSchema>

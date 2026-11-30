@@ -1,19 +1,19 @@
-import { FastifyInstance } from "fastify";
-import { CreateNetworkLegBody, UpdateNetworkLegBody } from "./schema.js";
-import { TransitMode } from "@prisma/client";
-import { transitModeMap } from "./transitModeMap.js";
+import { FastifyInstance } from 'fastify'
+import { CreateNetworkLegBody, UpdateNetworkLegBody } from './schema.js'
+import { NetworkLeg, TransitMode } from '@prisma/client'
+import { transitModeMap } from './transit-mode-map.js'
 
-export async function getNetworkLegs(fastify: FastifyInstance) {
+export async function indexNetworkLeg(fastify: FastifyInstance) {
   return await fastify.prisma.networkLeg.findMany({
     include: {
       sourceFacility: true,
-      destinationFacility: true,
+      destinationFacility: true
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: 'desc' }
   })
 }
 
-export async function createNetworkLeg(
+export async function storeNetworkLeg(
   fastify: FastifyInstance,
   data: CreateNetworkLegBody
 ) {
@@ -31,7 +31,7 @@ export async function createNetworkLeg(
 
   const transitMode = transitModeMap[mode]
 
-  const [networkLeg] = await fastify.prisma.$queryRaw<any[]>`
+  const [networkLeg] = await fastify.prisma.$queryRaw<NetworkLeg[]>`
     INSERT INTO "network_legs" (
       "source_facility_id", 
       "destination_facility_id", 
@@ -75,13 +75,13 @@ export async function createNetworkLeg(
   return networkLeg
 }
 
-export async function getNetworkLegById(fastify: FastifyInstance, id: number) {
+export async function showNetworkLeg(fastify: FastifyInstance, id: number) {
   const leg = await fastify.prisma.networkLeg.findUnique({
     where: { id },
     include: {
       sourceFacility: true,
-      destinationFacility: true,
-    },
+      destinationFacility: true
+    }
   })
 
   if (!leg) {
@@ -110,14 +110,15 @@ export async function updateNetworkLeg(
   const transitMode = mode ? transitModeMap[mode as TransitMode] : undefined
 
   // Clean cutOffTime if it's coming in as an invalid Date string or empty
-  let parsedCutOffTime: Date | undefined = undefined;
+  let parsedCutOffTime: Date | undefined = undefined
   if (cutOffTime) {
-    const timeStr = typeof cutOffTime === 'string' && cutOffTime.includes('T')
-      ? cutOffTime.split('T')[1].replace('Z', '')
-      : cutOffTime;
-    const dateObj = new Date(`1970-01-01T${timeStr}Z`);
+    const timeStr =
+      typeof cutOffTime === 'string' && cutOffTime.includes('T')
+        ? cutOffTime.split('T')[1].replace('Z', '')
+        : cutOffTime
+    const dateObj = new Date(`1970-01-01T${timeStr}Z`)
     if (!isNaN(dateObj.getTime())) {
-      parsedCutOffTime = dateObj;
+      parsedCutOffTime = dateObj
     }
   }
 
@@ -148,36 +149,20 @@ export async function updateNetworkLeg(
         ...(vehicleProfile && { vehicleProfile }),
         ...(baseTransitDuration && { baseTransitDuration }),
         ...(mode && { mode: mode as TransitMode }),
-        ...(parsedCutOffTime && { cutOffTime: parsedCutOffTime }),
-      } as any,
+        ...(parsedCutOffTime && { cutOffTime: parsedCutOffTime })
+      }
     })
   }
 
-  const [updatedLeg] = await fastify.prisma.$queryRaw<any[]>`
-    SELECT 
-      id, 
-      "source_facility_id" AS "sourceFacilityId", 
-      "destination_facility_id" AS "destinationFacilityId", 
-      "lane_code" AS "laneCode", 
-      "distance_mtr" AS "distanceMtr", 
-      "vehicle_profile" AS "vehicleProfile", 
-      "base_transit_duration" AS "baseTransitDuration", 
-      mode, 
-      "cut_off_time" AS "cutOffTime", 
-      "created_at" AS "createdAt", 
-      "updated_at" AS "updatedAt"
-    FROM "network_legs"
-    WHERE id = ${id}
-  `
+  const updatedNetworkLeg = await fastify.prisma.networkLeg.findUniqueOrThrow({
+    where: { id }
+  })
 
-  return updatedLeg
+  return updatedNetworkLeg
 }
 
-export async function deleteNetworkLeg(
-  fastify: FastifyInstance,
-  id: number
-) {
+export async function deleteNetworkLeg(fastify: FastifyInstance, id: number) {
   return await fastify.prisma.networkLeg.delete({
-    where: { id },
+    where: { id }
   })
 }

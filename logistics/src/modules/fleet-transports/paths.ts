@@ -1,9 +1,9 @@
-import { compilePath } from "#commons/utils/path-compiler.js";
+import { compilePath } from '#commons/utils/path-compiler.js'
 
 const createPath = (path: string) => {
-  const fn = (id: string | number) => compilePath(path, { id });
-  fn.url = path;
-  return fn;
+  const fn = (id: string | number) => compilePath(path, { id })
+  fn.url = path
+  return fn
 }
 
 export const fleetTransports = {
@@ -19,5 +19,5 @@ export const fleetTransports = {
   dispatch: createPath('/api/v1/fleet-transports/:id/dispatch'),
   arrive: createPath('/api/v1/fleet-transports/:id/arrive'),
   return: createPath('/api/v1/fleet-transports/:id/return'),
-  telemetry: createPath('/api/v1/fleet-transports/:id/telemetry'),
-} as const;
+  telemetry: createPath('/api/v1/fleet-transports/:id/telemetry')
+} as const

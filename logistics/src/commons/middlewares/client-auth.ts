@@ -1,15 +1,20 @@
-import { calculateDigest, decryptSecret } from "#commons/utils/crypto.js"
-import { FastifyReply, FastifyRequest } from "fastify"
-import crypto from "crypto"
+import { calculateDigest, decryptSecret } from '#commons/utils/crypto.js'
+import { FastifyReply, FastifyRequest } from 'fastify'
+import crypto from 'crypto'
 
-export default async function parcelAuth(req: FastifyRequest, rep: FastifyReply) {
+export default async function parcelAuth(
+  req: FastifyRequest,
+  rep: FastifyReply
+) {
   const { prisma } = req.server
 
   const apiKey = req.headers['x-api-key'] as string
   const incomingSignature = req.headers['x-signature'] as string
 
   if (!apiKey || !incomingSignature) {
-    return rep.status(401).send({ error: 'Unauthorized: Missing security headers.' })
+    return rep
+      .status(401)
+      .send({ error: 'Unauthorized: Missing security headers.' })
   }
 
   const client = await prisma.client.findUnique({
@@ -17,7 +22,9 @@ export default async function parcelAuth(req: FastifyRequest, rep: FastifyReply)
   })
 
   if (!client || !client.isActive) {
-    return rep.status(401).send({ error: 'Unauthorized: Invalid or deactivated API Client' })
+    return rep
+      .status(401)
+      .send({ error: 'Unauthorized: Invalid or deactivated API Client' })
   }
 
   const plainTextSecret = decryptSecret(client.apiSecret)
@@ -34,5 +41,5 @@ export default async function parcelAuth(req: FastifyRequest, rep: FastifyReply)
     return rep.status(401).send({ error: 'Unauthorized: Signature mismatch.' })
   }
 
-  return (req as any).clientId = client.id
+  return ((req as any).clientId = client.id)
 }

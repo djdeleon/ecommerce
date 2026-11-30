@@ -15,6 +15,8 @@ enum FacilityType {
   MegaGateway        @map("mega_gateway")
   DistributionCenter @map("distribution_center")
   LocalBranch        @map("local_branch")
+
+  @@map("facility_type")
 }
 
 enum CourierStatus {
@@ -37,17 +39,21 @@ enum HandoffType {
 }
 
 enum ParcelStatus {
+  Booked                  @map("booked")
   // First-Mile Lifecycle
   PendingPickup           @map("pending_pickup")
   ReadyForPickup          @map("ready_for_pickup")
   PickedUp                @map("picked_up")
   ArrivedAtOriginHub      @map("arrived_at_origin_hub")
+  DroppedAtOriginHub      @map("dropped_at_origin_hub")
   DepartedFromOriginHub   @map("departed_from_origin_hub")
 
   // Mid-Mile Lifecycle
   ArrivedAtHub            @map("arrived_at_hub")
+  Offloaded               @map("offloaded")
   Sorting                 @map("sorting")
   Bagged                  @map("bagged")
+  InCargo                 @map("in_cargo")
   DepartedFromHub         @map("departed_from_hub")          // For Ancestors of Local Branch
   ArrivedAtDestinationHub @map("arrived_at_destination_hub")
 

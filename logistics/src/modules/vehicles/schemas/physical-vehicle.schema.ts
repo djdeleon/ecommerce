@@ -1,60 +1,101 @@
-import { Static, Type } from "@sinclair/typebox"
+import { Type, type Static } from 'typebox'
 
-export enum VehicleStatusEnum {
-  Available = 'Available',
-  InTransit = 'InTransit',
-  Maintenance = 'Maintenance'
-}
+// ============================================================================
+// Shared Domain Primitives & Value Objects
+// ============================================================================
+const PositiveIntId = Type.Integer({ minimum: 1 })
 
-export const PhysicalVehicleSchema = Type.Object({
-  id: Type.Integer({ minimum: 1 }),
-  vehicleProfileId: Type.Integer({ minimum: 1 }),
-  assignedFacilityId: Type.Optional(Type.Integer({ minimum: 1 })),
-  plateNumber: Type.String({ minLength: 1, maxLength: 20 }),
-  status: Type.Optional(Type.Enum(VehicleStatusEnum)),
-  createdAt: Type.String({ format: 'date-time' }),
-  updatedAt: Type.String({ format: 'date-time' }),
-})
-
-export const CreatePhysicalVehicleBodySchema = Type.Omit(PhysicalVehicleSchema, [
-  'id',
-  'createdAt',
-  'updatedAt',
+export const VehicleStatusSchema = Type.Union([
+  Type.Literal('Available'),
+  Type.Literal('InTransit'),
+  Type.Literal('Maintenance')
 ])
 
-export const UpdatePhysicalVehicleBodySchema = Type.Partial(CreatePhysicalVehicleBodySchema)
+// ============================================================================
+// Core Entity Schema
+// ============================================================================
+export const PhysicalVehicleSchema = Type.Object({
+  id: PositiveIntId,
+  vehicleProfileId: PositiveIntId,
+  assignedFacilityId: Type.Optional(PositiveIntId),
+  plateNumber: Type.String({ minLength: 1, maxLength: 20 }),
+  status: Type.Optional(VehicleStatusSchema),
+  createdAt: Type.String({ format: 'date-time' }),
+  updatedAt: Type.String({ format: 'date-time' })
+})
 
-export const CreatePhysicalVehicleSchema = {
-  body: CreatePhysicalVehicleBodySchema,
+// ============================================================================
+// Action-Specific Request Schemas (Action + Module + Body / Params / Schema)
+// ============================================================================
+// --- Store ---
+export const StorePhysicalVehicleBodySchema = Type.Omit(PhysicalVehicleSchema, [
+  'id',
+  'createdAt',
+  'updatedAt'
+])
+export const StorePhysicalVehicleSchema = {
+  body: StorePhysicalVehicleBodySchema
 }
 
+// --- Show ---
+export const ShowPhysicalVehicleParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const ShowPhysicalVehicleSchema = {
+  params: ShowPhysicalVehicleParamsSchema
+}
+
+// --- Update ---
+export const UpdatePhysicalVehicleParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const UpdatePhysicalVehicleBodySchema = Type.Partial(
+  StorePhysicalVehicleBodySchema,
+  {
+    minProperties: 1 // Reject empty `{}` payloads on update
+  }
+)
 export const UpdatePhysicalVehicleSchema = {
-  body: UpdatePhysicalVehicleBodySchema,
-  params: Type.Object({
-    id: Type.String(),
-  }),
+  params: UpdatePhysicalVehicleParamsSchema,
+  body: UpdatePhysicalVehicleBodySchema
 }
 
-export const GetPhysicalVehicleSchema = {
-  params: Type.Object({
-    id: Type.String(),
-  }),
-}
-
-export const PhysicalVehicleParamsSchema = Type.Object({
-  id: Type.String(),
-});
-
+// --- Delete ---
+export const DeletePhysicalVehicleParamsSchema = Type.Object({
+  id: PositiveIntId
+})
 export const DeletePhysicalVehicleSchema = {
-  params: Type.Object({
-    id: Type.String(),
-  }),
+  params: DeletePhysicalVehicleParamsSchema
 }
 
+// --- States ---
+export const StatePhysicalVehicleParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const StatePhysicalVehicleSchema = {
+  params: StatePhysicalVehicleParamsSchema
+}
+
+// ============================================================================
+// Inferred Static Types (1-to-1 with Handlers & Services)
+// ============================================================================
 export type PhysicalVehicle = Static<typeof PhysicalVehicleSchema>
-export type CreatePhysicalVehicleBody = Static<typeof CreatePhysicalVehicleBodySchema>
-export type UpdatePhysicalVehicleBody = Static<typeof UpdatePhysicalVehicleSchema.body>
-export type UpdatePhysicalVehicleParams = Static<typeof UpdatePhysicalVehicleSchema.params>
-export type PhysicalVehicleParams = Static<typeof PhysicalVehicleParamsSchema>;
-export type GetPhysicalVehicleParams = Static<typeof GetPhysicalVehicleSchema.params>
-export type DeletePhysicalVehicleParams = Static<typeof DeletePhysicalVehicleSchema.params>
+export type VehicleStatus = Static<typeof VehicleStatusSchema>
+export type StorePhysicalVehicleBody = Static<
+  typeof StorePhysicalVehicleBodySchema
+>
+export type ShowPhysicalVehicleParams = Static<
+  typeof ShowPhysicalVehicleParamsSchema
+>
+export type UpdatePhysicalVehicleParams = Static<
+  typeof UpdatePhysicalVehicleParamsSchema
+>
+export type UpdatePhysicalVehicleBody = Static<
+  typeof UpdatePhysicalVehicleBodySchema
+>
+export type DeletePhysicalVehicleParams = Static<
+  typeof DeletePhysicalVehicleParamsSchema
+>
+export type StatePhysicalVehicleParams = Static<
+  typeof StatePhysicalVehicleParamsSchema
+>

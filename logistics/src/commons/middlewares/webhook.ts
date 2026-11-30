@@ -1,5 +1,5 @@
 const verifyLogisticsKey = async (req: any, rep: any) => {
-  const authHeader = req.headers.authorization;
+  const authHeader = req.headers.authorization
   const expectedKey = process.env.LOGISTICS_KEY
 
   if (!authHeader || authHeader !== `Bearer ${expectedKey}`) {

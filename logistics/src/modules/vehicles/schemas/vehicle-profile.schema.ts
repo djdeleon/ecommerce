@@ -1,13 +1,21 @@
-import { Static, Type } from "@sinclair/typebox"
+import { Type, type Static } from 'typebox'
 
-export const VehicleTypeEnum = Type.Union([
+// ============================================================================
+// Shared Domain Primitives & Value Objects
+// ============================================================================
+const PositiveIntId = Type.Integer({ minimum: 1 })
+
+export const VehicleTypeSchema = Type.Union([
   Type.Literal('Van'),
   Type.Literal('Truck'),
-  Type.Literal('Motorcycle'),
+  Type.Literal('Motorcycle')
 ])
 
+// ============================================================================
+// Core Entity Schema
+// ============================================================================
 export const VehicleProfileSchema = Type.Object({
-  id: Type.Integer({ minimum: 1 }),
+  id: PositiveIntId,
   brand: Type.String({ minLength: 1, maxLength: 50 }),
   modelName: Type.String({ minLength: 1, maxLength: 50 }),
   variant: Type.String({ minLength: 1, maxLength: 50 }),
@@ -18,53 +26,72 @@ export const VehicleProfileSchema = Type.Object({
   lengthMm: Type.Integer({ minimum: 1 }),
   widthMm: Type.Integer({ minimum: 1 }),
   heightMm: Type.Integer({ minimum: 1 }),
-  type: VehicleTypeEnum,
+  type: VehicleTypeSchema,
   createdAt: Type.String({ format: 'date-time' }),
-  updatedAt: Type.String({ format: 'date-time' }),
+  updatedAt: Type.String({ format: 'date-time' })
 })
 
-export const CreateVehicleBodySchema = Type.Omit(VehicleProfileSchema, [
+// ============================================================================
+// Action-Specific Request Schemas (Action + Module + Body / Params / Schema)
+// ============================================================================
+// --- Create ---
+export const CreateVehicleProfileBodySchema = Type.Omit(VehicleProfileSchema, [
   'id',
   'createdAt',
-  'updatedAt',
+  'updatedAt'
 ])
-
 export const CreateVehicleProfileSchema = {
-  body: Type.Omit(VehicleProfileSchema, [
-    'id',
-    'createdAt',
-    'updatedAt',
-  ])
+  body: CreateVehicleProfileBodySchema
 }
 
-export const UpdateVehicleBodySchema = Type.Partial(CreateVehicleBodySchema)
-
-export const UpdateVehicleSchema = {
-  body: UpdateVehicleBodySchema,
-  params: Type.Object({
-    id: Type.String(),
-  }),
+// --- Show ---
+export const ShowVehicleProfileParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const ShowVehicleProfileSchema = {
+  params: ShowVehicleProfileParamsSchema
 }
 
-export const GetVehicleSchema = {
-  params: Type.Object({
-    id: Type.String(),
-  }),
+// --- Update ---
+export const UpdateVehicleProfileParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const UpdateVehicleProfileBodySchema = Type.Partial(
+  CreateVehicleProfileBodySchema,
+  {
+    minProperties: 1 // Reject empty `{}` payloads on update
+  }
+)
+export const UpdateVehicleProfileSchema = {
+  params: UpdateVehicleProfileParamsSchema,
+  body: UpdateVehicleProfileBodySchema
 }
 
-export const CreateVehicleSchema = {
-  body: CreateVehicleBodySchema,
+// --- Delete ---
+export const DeleteVehicleProfileParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const DeleteVehicleProfileSchema = {
+  params: DeleteVehicleProfileParamsSchema
 }
 
-export const DeleteVehicleSchema = {
-  params: Type.Object({
-    id: Type.String(),
-  }),
-}
-
+// ============================================================================
+// Inferred Static Types (1-to-1 with Handlers & Services)
+// ============================================================================
 export type VehicleProfile = Static<typeof VehicleProfileSchema>
-export type CreateVehicleProfileBody = Static<typeof CreateVehicleBodySchema>
-export type UpdateVehicleBody = Static<typeof UpdateVehicleSchema.body>
-export type UpdateVehicleParams = Static<typeof UpdateVehicleSchema.params>
-export type GetVehicleParams = Static<typeof GetVehicleSchema.params>
-export type DeleteVehicleParams = Static<typeof DeleteVehicleSchema.params>
+export type VehicleType = Static<typeof VehicleTypeSchema>
+export type StoreVehicleProfileBody = Static<
+  typeof CreateVehicleProfileBodySchema
+>
+export type ShowVehicleProfileParams = Static<
+  typeof ShowVehicleProfileParamsSchema
+>
+export type UpdateVehicleProfileParams = Static<
+  typeof UpdateVehicleProfileParamsSchema
+>
+export type UpdateVehicleProfileBody = Static<
+  typeof UpdateVehicleProfileBodySchema
+>
+export type DeleteVehicleProfileParams = Static<
+  typeof DeleteVehicleProfileParamsSchema
+>

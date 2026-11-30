@@ -1,64 +1,86 @@
-import { FastifyInstance } from "fastify";
-import { CreatePhysicalVehicleBody, CreatePhysicalVehicleSchema, UpdatePhysicalVehicleBody, UpdatePhysicalVehicleParams, UpdatePhysicalVehicleSchema, DeletePhysicalVehicleParams, DeletePhysicalVehicleSchema, GetPhysicalVehicleParams, GetPhysicalVehicleSchema, PhysicalVehicleParams, PhysicalVehicleParamsSchema } from "../schemas/physical-vehicle.schema.js";
-import { physicalVehicles } from "../paths/physical-vehicle.path.js";
-import { userAuth } from "#commons/middlewares/user-auth.js";
-import { availablePhysicalVehicleHandler, createPhysicalVehicleHandler, deletePhysicalVehicleHandler, indexPhysicalVehicleHandler, inTransitPhysicalVehicleHandler, maintenancePhysicalVehicleHandler, showPhysicalVehicleHandler, updatePhysicalVehicleHandler } from "../controllers/physical-vehicle.controller.js";
+import {
+  StorePhysicalVehicleSchema,
+  UpdatePhysicalVehicleBody,
+  UpdatePhysicalVehicleParams,
+  UpdatePhysicalVehicleSchema,
+  DeletePhysicalVehicleSchema,
+  ShowPhysicalVehicleSchema,
+  StatePhysicalVehicleSchema
+} from '../schemas/physical-vehicle.schema.js'
+import { physicalVehicles } from '../paths/physical-vehicle.path.js'
+import { userAuth } from '#commons/middlewares/user-auth.js'
+import {
+  availablePhysicalVehicleHandler,
+  storePhysicalVehicleHandler,
+  deletePhysicalVehicleHandler,
+  indexPhysicalVehicleHandler,
+  inTransitPhysicalVehicleHandler,
+  maintenancePhysicalVehicleHandler,
+  showPhysicalVehicleHandler,
+  updatePhysicalVehicleHandler
+} from '../controllers/physical-vehicle.controller.js'
+import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 
-export async function physicalVehicleRoutes(fastify: FastifyInstance) {
+const physicalVehicleRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.get(
     physicalVehicles.index,
     { preHandler: [userAuth] },
     indexPhysicalVehicleHandler
   )
 
-  fastify.post<{ Body: CreatePhysicalVehicleBody }>(
+  fastify.post(
     physicalVehicles.store,
-    { schema: CreatePhysicalVehicleSchema, preHandler: [userAuth] },
-    createPhysicalVehicleHandler
+    { schema: StorePhysicalVehicleSchema, preHandler: [userAuth] },
+    storePhysicalVehicleHandler
   )
 
-  fastify.get<{ Params: GetPhysicalVehicleParams }>(
+  fastify.get(
     physicalVehicles.show.url,
-    { schema: GetPhysicalVehicleSchema, preHandler: [userAuth] },
+    { schema: ShowPhysicalVehicleSchema, preHandler: [userAuth] },
     showPhysicalVehicleHandler
   )
 
-  fastify.put<{ Body: UpdatePhysicalVehicleBody; Params: UpdatePhysicalVehicleParams }>(
+  fastify.put<{
+    Body: UpdatePhysicalVehicleBody
+    Params: UpdatePhysicalVehicleParams
+  }>(
     physicalVehicles.update.url,
     { schema: UpdatePhysicalVehicleSchema, preHandler: [userAuth] },
     updatePhysicalVehicleHandler
   )
 
-  fastify.patch<{ Params: PhysicalVehicleParams }>(
+  fastify.patch(
     physicalVehicles.available.url,
     {
       preHandler: [userAuth],
-      schema: PhysicalVehicleParamsSchema,
+      schema: StatePhysicalVehicleSchema
     },
     availablePhysicalVehicleHandler
   )
 
-  fastify.patch<{ Params: PhysicalVehicleParams }>(
+  fastify.patch(
     physicalVehicles.inTransit.url,
     {
       preHandler: [userAuth],
-      schema: PhysicalVehicleParamsSchema,
+      schema: StatePhysicalVehicleSchema
     },
     inTransitPhysicalVehicleHandler
   )
 
-  fastify.patch<{ Params: PhysicalVehicleParams }>(
+  fastify.patch(
     physicalVehicles.maintenance.url,
     {
       preHandler: [userAuth],
-      schema: PhysicalVehicleParamsSchema,
+      schema: StatePhysicalVehicleSchema
     },
     maintenancePhysicalVehicleHandler
   )
 
-  fastify.delete<{ Params: DeletePhysicalVehicleParams }>(
+  fastify.delete(
     physicalVehicles.delete.url,
     { schema: DeletePhysicalVehicleSchema, preHandler: [userAuth] },
     deletePhysicalVehicleHandler
   )
 }
+
+export default physicalVehicleRoutes

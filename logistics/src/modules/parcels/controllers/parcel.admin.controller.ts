@@ -1,28 +1,28 @@
-import { FastifyReply, FastifyRequest } from 'fastify';
-import { CreateAdminParcelBody } from '../dto/parcel.admin.dto.js';
-import { HandoffType, ShippingServiceType, UserRole } from '@prisma/client';
-import { createParcel } from '../domain/parcel.service.js';
+import { FastifyReply, FastifyRequest } from 'fastify'
+import { CreateAdminParcelBody } from '../dto/parcel.admin.dto.js'
+import { HandoffType, ShippingServiceType, UserRole } from '@prisma/client'
+import { createParcel } from '../domain/parcel.service.js'
 
 export async function createAdminParcelController(
   req: FastifyRequest<{ Body: CreateAdminParcelBody }>,
   rep: FastifyReply
 ) {
-  const body = req.body;
+  const body = req.body
 
   const senderRef =
     'storeId' in body
       ? { storeId: body.storeId, externalOrderId: body.externalOrderId }
-      : { customerId: body.customerId };
+      : { customerId: body.customerId }
 
   const handoffType =
     body.handoffType === HandoffType.SenderDropoff
       ? HandoffType.SenderDropoff
-      : HandoffType.CourierPickup;
+      : HandoffType.CourierPickup
 
   const shippingServiceType =
     body.shippingServiceType === 'E'
       ? ShippingServiceType.E
-      : ShippingServiceType.R;
+      : ShippingServiceType.R
 
   const data = await createParcel(req.server, {
     ...senderRef,
@@ -41,12 +41,12 @@ export async function createAdminParcelController(
     originFacilityId: body.originFacilityId,
     actor: {
       role: UserRole.Admin,
-      userId: req.user.id,
-    },
-  });
+      userId: req.user.id
+    }
+  })
 
   return rep.code(201).send({
     message: 'Parcel created successfully.',
-    data,
-  });
+    data
+  })
 }

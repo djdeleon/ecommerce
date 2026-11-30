@@ -1,84 +1,82 @@
-import { userAuth } from "#commons/middlewares/user-auth.js";
-import { FastifyInstance } from "fastify";
-import { CreateSortationBatchBody, CreateSortationBatchSchema, UpdateSortationBatchBody, UpdateSortationBatchParams, UpdateSortationBatchSchema, DeleteSortationBatchParams, DeleteSortationBatchSchema, ShowSortationBatchParams, ShowSortationBatchSchema } from "../schemas/sorting-batch.schema.js";
-import { createSortingBatch, simulateScannerTunnelPass, updateSortingBatch, deleteSortingBatch, getSortingBatchById, getDashboardData } from "../services/sorting-batch.service.js";
-import { sortingBatches } from "../paths/sorting-batch.path.js";
+import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
+import { userAuth } from '#commons/middlewares/user-auth.js'
+import { sortingBatches } from '../paths/sorting-batch.path.js'
+import {
+  StoreSortingBatchSchema,
+  DeleteSortingBatchSchema,
+  ShowSortingBatchSchema,
+  TunnelScanSortingBatchSchema,
+  UpdateSortingBatchSchema,
+  ActiveSortingBatchSchema,
+  CompleteSortingBatchSchema,
+  CancelSortingBatchSchema
+} from '../schemas/sorting-batch.schema.js'
+import {
+  storeSortingBatchHandler,
+  deleteSortingBatchHandler,
+  indexSortingBatchHandler,
+  showSortingBatchHandler,
+  tunnelScanSortingBatchHandler,
+  updateSortingBatchHandler,
+  activeSortingBatchHandler,
+  completeSortingBatchHandler,
+  cancelSortingBatchHandler
+} from '../controllers/sorting-batch.controller.js'
 
-export async function sortingBatchRoutes(fastify: FastifyInstance) {
-  fastify.get(sortingBatches.index, { preHandler: [userAuth] }, async (req, rep) => {
-    const data = await getDashboardData(fastify);
-
-    return rep.status(200).send({
-      message: "Sortation batches retrieved successfully.",
-      data,
-    });
-  });
-
-  fastify.post<{ Body: CreateSortationBatchBody }>(sortingBatches.store, {
-    schema: CreateSortationBatchSchema,
-    preHandler: [userAuth]
-  },
-    async (req, rep) => {
-      const batch = await createSortingBatch(fastify, req.body)
-
-      return rep.code(201).send({
-        message: 'Sortation batch created successfully.',
-        data: batch,
-      })
-    }
+export const sortingBatchRoutes: FastifyPluginAsyncTypebox = async (
+  fastify
+) => {
+  fastify.get(
+    sortingBatches.index,
+    { preHandler: [userAuth] },
+    indexSortingBatchHandler
   )
 
-  fastify.post(sortingBatches.tunnelScan.url, { preHandler: [userAuth] }, async (req, rep) => {
-    const { trackingNumber } = req.params as { trackingNumber: string };
-
-    const result = await simulateScannerTunnelPass(fastify, trackingNumber);
-
-    return rep.code(200).send({
-      message: 'Parcel scanned successfully.',
-      data: result
-    });
-  });
-
-  fastify.get<{ Params: ShowSortationBatchParams }>(sortingBatches.show.url, {
-    schema: ShowSortationBatchSchema,
-    preHandler: [userAuth]
-  }, async (req, rep) => {
-    const batch = await getSortingBatchById(fastify, req.params.id);
-
-    return rep.status(200).send({
-      message: 'Sortation batch retrieved successfully.',
-      data: batch,
-    });
-  });
-
-  fastify.put<{ Body: UpdateSortationBatchBody; Params: UpdateSortationBatchParams }>(sortingBatches.update.url, {
-    schema: UpdateSortationBatchSchema,
-    preHandler: [userAuth],
-  },
-    async (req, rep) => {
-      const { id } = req.params
-
-      const updatedBatch = await updateSortingBatch(fastify, id, req.body)
-
-      return rep.code(200).send({
-        message: 'Sortation batch updated successfully.',
-        data: updatedBatch,
-      })
-    }
+  fastify.post(
+    sortingBatches.store,
+    { schema: StoreSortingBatchSchema, preHandler: [userAuth] },
+    storeSortingBatchHandler
   )
 
-  fastify.delete<{ Params: DeleteSortationBatchParams }>(sortingBatches.delete.url, {
-    schema: DeleteSortationBatchSchema,
-    preHandler: [userAuth],
-  },
-    async (req, rep) => {
-      const { id } = req.params
+  fastify.get(
+    sortingBatches.show.url,
+    { schema: ShowSortingBatchSchema, preHandler: [userAuth] },
+    showSortingBatchHandler
+  )
 
-      await deleteSortingBatch(fastify, id)
+  fastify.put(
+    sortingBatches.update.url,
+    { schema: UpdateSortingBatchSchema, preHandler: [userAuth] },
+    updateSortingBatchHandler
+  )
 
-      return rep.code(200).send({
-        message: 'Sortation batch deleted successfully.',
-      })
-    }
+  fastify.delete(
+    sortingBatches.delete.url,
+    { schema: DeleteSortingBatchSchema, preHandler: [userAuth] },
+    deleteSortingBatchHandler
+  )
+
+  fastify.post(
+    sortingBatches.tunnelScan.url,
+    { schema: TunnelScanSortingBatchSchema, preHandler: [userAuth] },
+    tunnelScanSortingBatchHandler
+  )
+
+  fastify.patch(
+    sortingBatches.active.url,
+    { schema: ActiveSortingBatchSchema, preHandler: [userAuth] },
+    activeSortingBatchHandler
+  )
+
+  fastify.patch(
+    sortingBatches.complete.url,
+    { schema: CompleteSortingBatchSchema, preHandler: [userAuth] },
+    completeSortingBatchHandler
+  )
+
+  fastify.patch(
+    sortingBatches.cancel.url,
+    { schema: CancelSortingBatchSchema, preHandler: [userAuth] },
+    cancelSortingBatchHandler
   )
 }

@@ -1,8 +1,11 @@
-import { FastifyInstance } from "fastify";
-import { beforeAll, describe, expect, test } from "vitest";
-import { createClient } from "../factory/client.factory.js";
-import { trackingNumbers } from "../../src/modules/tracking-numbers/paths.js";
-import { activateTrackingNumber, generateTrackingNumbers } from "../../src/modules/tracking-numbers/service.js";
+import { FastifyInstance } from 'fastify'
+import { beforeAll, describe, expect, test } from 'vitest'
+import { createClient } from '#factory/client.factory.js'
+import { trackingNumbers } from '#modules/tracking-numbers/paths.js'
+import {
+  activateTrackingNumber,
+  generateTrackingNumbers
+} from '#modules/tracking-numbers/service.js'
 
 describe('Tracking Number Domain', () => {
   let app: FastifyInstance
@@ -17,13 +20,16 @@ describe('Tracking Number Domain', () => {
 
     const response = await app.inject({
       method: 'GET',
-      url: trackingNumbers.index,
+      url: trackingNumbers.index
     })
 
     const json = response.json()
 
     expect(response.statusCode).toBe(200)
-    expect(json).toHaveProperty('message', 'Tracking numbers retrieved successfully.')
+    expect(json).toHaveProperty(
+      'message',
+      'Tracking numbers retrieved successfully.'
+    )
     expect(Array.isArray(json.data)).toBe(true)
     expect(json.data.length).toBeGreaterThanOrEqual(2)
 
@@ -43,18 +49,24 @@ describe('Tracking Number Domain', () => {
 
   test('can retrieve a specific tracking number via show endpoint with correct structure', async () => {
     const client = await createClient(app)
-    const pool = await generateTrackingNumbers({ apiKey: client.apiKey, size: 1 })
+    const pool = await generateTrackingNumbers({
+      apiKey: client.apiKey,
+      size: 1
+    })
     const targetNumber = pool[0].number
 
     const response = await app.inject({
       method: 'GET',
-      url: trackingNumbers.show(targetNumber),
+      url: trackingNumbers.show(targetNumber)
     })
 
     const json = response.json()
 
     expect(response.statusCode).toBe(200)
-    expect(json).toHaveProperty('message', 'Tracking number details retrieved successfully.')
+    expect(json).toHaveProperty(
+      'message',
+      'Tracking number details retrieved successfully.'
+    )
 
     const data = json.data
     expect(data).toHaveProperty('id')
@@ -74,11 +86,11 @@ describe('Tracking Number Domain', () => {
       method: 'POST',
       url: trackingNumbers.store,
       headers: {
-        'x-api-key': client.apiKey,
+        'x-api-key': client.apiKey
       },
       body: {
         clientId: client.id,
-        size: 10,
+        size: 10
       }
     })
 
@@ -95,7 +107,10 @@ describe('Tracking Number Domain', () => {
       const client = await createClient(app)
 
       // Generate one tracking number
-      const pool = await generateTrackingNumbers({ apiKey: client.apiKey, size: 1 })
+      const pool = await generateTrackingNumbers({
+        apiKey: client.apiKey,
+        size: 1
+      })
       const targetNumber = pool[0].number
 
       await expect(
@@ -122,7 +137,10 @@ describe('Tracking Number Domain', () => {
       const clientA = await createClient(app)
       const clientB = await createClient(app)
 
-      const pool = await generateTrackingNumbers({ apiKey: clientA.apiKey, size: 1 })
+      const pool = await generateTrackingNumbers({
+        apiKey: clientA.apiKey,
+        size: 1
+      })
       const targetNumber = pool[0].number
 
       // Try activating clientA's tracking number using clientB's ID
@@ -134,7 +152,10 @@ describe('Tracking Number Domain', () => {
     test('throws error if tracking number is already used', async () => {
       const client = await createClient(app)
 
-      const pool = await generateTrackingNumbers({ apiKey: client.apiKey, size: 1 })
+      const pool = await generateTrackingNumbers({
+        apiKey: client.apiKey,
+        size: 1
+      })
       const targetNumber = pool[0].number
 
       // First activation should succeed

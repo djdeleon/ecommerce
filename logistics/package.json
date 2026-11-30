@@ -3,16 +3,35 @@
   "version": "1.0.0",
   "type": "module",
   "imports": {
+    "#assets/*": {
+      "types": "./src/assets/*",
+      "development": "./src/assets/*",
+      "default": "./dist/assets/*"
+    },
+    "#commons/*": {
+      "types": "./src/commons/*",
+      "development": "./src/commons/*",
+      "default": "./dist/commons/*"
+    },
+    "#modules/*": {
+      "types": "./src/modules/*",
+      "development": "./src/modules/*",
+      "default": "./dist/modules/*"
+    },
     "#factory": "./tests/factory/index.ts",
-    "#commons": "./src/commons/*.js"
+    "#factory/*": "./tests/factory/*",
+    "#helper/*": "./tests/helper/*"
   },
   "description": "Mock 3PL & Barcode Scanner Microservice",
   "main": "dist/server.js",
   "scripts": {
     "build": "tsc",
     "start": "node dist/server.js",
-    "dev": "tsx watch src/server.ts",
-    "test": "vitest run"
+    "dev": "tsx watch --conditions=development src/server.ts",
+    "test": "vitest run",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "lint:fix": "eslint --fix \"src/**/*.ts\" \"tests/**/*.ts\""
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -21,6 +40,7 @@
     "@fastify/autoload": "^6.5.0",
     "@fastify/cors": "^10.0.0",
     "@fastify/jwt": "^10.2.2",
+    "@fastify/type-provider-typebox": "^6.3.0",
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
     "@sinclair/typebox": "^0.34.52",
@@ -30,14 +50,21 @@
     "fastify-plugin": "^6.0.0",
     "jsbarcode": "^3.12.3",
     "pg": "^8.23.0",
+    "typebox": "^1.4.7",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^20.19.43",
     "@types/pg": "^8.23.1",
+    "eslint": "^10.15.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
     "prisma": "^7.10.0",
     "tsx": "^4.23.15",
     "typescript": "^5.3.3",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.11"
   }
 }

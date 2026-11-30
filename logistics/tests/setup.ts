@@ -1,17 +1,17 @@
-import { afterAll, beforeAll, beforeEach } from "vitest";
-import main from "../src/app.js";
-import fastify from "fastify";
-import { disconnectDb, prisma } from "#commons/database/prisma.js";
+import { afterAll, beforeAll, beforeEach } from 'vitest'
+import main from '../src/app.js'
+import fastify, { FastifyInstance } from 'fastify'
+import { disconnectDb, prisma } from '#commons/database/prisma.js'
 
-let app: any
+let app: FastifyInstance
 
 beforeAll(async () => {
-  app = fastify({ logger: false });
-  await app.register(main);
-  await app.ready();
+  app = fastify({ logger: false })
+  await app.register(main)
+  await app.ready()
 
-  (globalThis as any).app = app;
-});
+  globalThis.app = app
+})
 
 beforeEach(async () => {
   await prisma.$executeRawUnsafe(`
@@ -41,13 +41,13 @@ beforeEach(async () => {
       facility_schedules,
       facilities
     RESTART IDENTITY CASCADE;
-  `);
-});
+  `)
+})
 
 afterAll(async () => {
   if (app) {
-    await app.close();
+    await app.close()
   }
 
-  await disconnectDb();
-});
+  await disconnectDb()
+})

@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient } from '@prisma/client'
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -7,12 +7,12 @@ declare module 'fastify' {
 }
 
 export type AuthenticatedUser = Prisma.UserGetPayload<{
-  include: { courier: true };
-}>;
+  include: { courier: true }
+}>
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
-    payload: { id: number };
-    user: AuthenticatedUser;
+    payload: { id: number }
+    user: AuthenticatedUser
   }
 }

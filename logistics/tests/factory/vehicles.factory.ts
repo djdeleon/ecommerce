@@ -1,14 +1,16 @@
-import { PhysicalVehicleStatus, VehicleType } from "@prisma/client";
-import { FastifyInstance } from "fastify";
-import { createFacility } from "./facility.factory.js";
-import { createVehicleProfile as createVehicleProfileService } from "../../src/modules/vehicles/services/vehicle-profile.service.js";
-import { createPhysicalVehicle as createPhysicalVehicleService } from "../../src/modules/vehicles/services/physical-vehicle.service.js";
+import { PhysicalVehicleStatus, VehicleType } from '@prisma/client'
+import { FastifyInstance } from 'fastify'
+import { createFacility } from './facility.factory.js'
+import { storeVehicleProfile } from '#modules/vehicles/services/vehicle-profile.service.js'
+import { storePhysicalVehicle } from '#modules/vehicles/services/physical-vehicle.service.js'
+import { StorePhysicalVehicleBody } from '#modules/vehicles/schemas/physical-vehicle.schema.js'
+import { StoreVehicleProfileBody } from '#modules/vehicles/schemas/vehicle-profile.schema.js'
 
 export async function createVehicleProfile(
   fastify: FastifyInstance,
-  overrides?: Record<string, any>
+  overrides: Partial<StoreVehicleProfileBody> = {}
 ) {
-  const payload = {
+  const payload: StoreVehicleProfileBody = {
     brand: 'Mitsubishi',
     modelName: 'L300',
     variant: 'Aluminum Van',
@@ -19,38 +21,33 @@ export async function createVehicleProfile(
     widthMm: 1700,
     heightMm: 1900,
     type: VehicleType.Van,
-    ...overrides,
+    ...overrides
   }
 
-  return await createVehicleProfileService(fastify, payload)
+  return await storeVehicleProfile(fastify, payload)
 }
 
 export async function createPhysicalVehicle(
   fastify: FastifyInstance,
-  overrides?: Record<string, any>
+  overrides: Partial<StorePhysicalVehicleBody> = {}
 ) {
+  const vehicleProfileId =
+    overrides.vehicleProfileId ?? (await createVehicleProfile(fastify)).id
 
-  let vehicleProfileId = overrides?.vehicleProfileId;
-  if (!vehicleProfileId) {
-    const profile = await createVehicleProfile(fastify);
-    vehicleProfileId = profile.id;
-  }
+  const assignedFacilityId =
+    overrides.assignedFacilityId ?? (await createFacility(fastify)).id
 
-  let assignedFacilityId = overrides?.assignedFacilityId;
-  if (!assignedFacilityId) {
-    const facility = await createFacility(fastify);
-    assignedFacilityId = facility.id;
-  }
+  const plateNumber =
+    overrides.plateNumber ?? `ABC-${Math.floor(1000 + Math.random() * 9000)}`
 
-  const plateNumber = overrides?.plateNumber ?? `ABC-${Math.floor(1000 + Math.random() * 9000)}`;
+  const status = overrides.status ?? PhysicalVehicleStatus.Available
 
-  const physicalVehicle = await createPhysicalVehicleService(fastify, {
+  const physicalVehicle = await storePhysicalVehicle(fastify, {
     vehicleProfileId,
     assignedFacilityId,
-    plateNumber
+    plateNumber,
+    status
   })
-
-  const status = overrides?.status ?? PhysicalVehicleStatus.Available
 
   await fastify.prisma.physicalVehicleLog.create({
     data: {

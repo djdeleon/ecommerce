@@ -1,23 +1,23 @@
-import { buildApp } from "../../src/app.js";
-import { describe, test, expect, afterAll, beforeAll } from "vitest";
-import { prisma, disconnectPrisma } from "../../src/commons/plugins/prisma.js"
-import { createCourier, createParcel, createTrackingLog } from "#factory";
-import { ShipmentStatus } from "@prisma/client";
-import { actAsCourier } from "../helper/auth.helper.js";
+import { buildApp } from '../../src/app.js'
+import { describe, test, expect, afterAll, beforeAll } from 'vitest'
+import { prisma, disconnectPrisma } from '#commons/plugins/prisma.js'
+import { createCourier, createParcel, createTrackingLog } from '#factory'
+import { ShipmentStatus } from '@prisma/client'
+import { actAsCourier } from '#helper/auth.helper.js'
 
 beforeAll(async () => {
-  await prisma.$connect();
-  await prisma.parcel.deleteMany();
-  await prisma.courier.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.facility.deleteMany();
-});
+  await prisma.$connect()
+  await prisma.parcel.deleteMany()
+  await prisma.courier.deleteMany()
+  await prisma.user.deleteMany()
+  await prisma.facility.deleteMany()
+})
 
 afterAll(async () => {
   await disconnectPrisma()
-});
+})
 
-test('Simulate Shipment Test', () => expect(1+1).toBe(2))
+test('Simulate Shipment Test', () => expect(1 + 1).toBe(2))
 
 // describe('Webhook Shipment Transition State', () => {
 //   const app = buildApp();

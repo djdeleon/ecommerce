@@ -1,12 +1,13 @@
-import { encryptSecret } from "#commons/utils/crypto.js";
-import crypto from "crypto"
-import { prisma } from "#commons/database/prisma.js";
+import { encryptSecret } from '#commons/utils/crypto.js'
+import crypto from 'crypto'
+import { prisma } from '#commons/database/prisma.js'
+import { FastifyInstance } from 'fastify'
 
-export async function dashboardData() {
+export async function indexClient() {
   return await prisma.client.findMany()
 }
 
-export async function storeClient(name: string) {
+export async function storeClient(fastify: FastifyInstance, name: string) {
   const webhookUrl = 'http://reverse-proxy/api/v1/logistics/webhook'
   const apiKey = 'apk_' + crypto.randomBytes(16).toString('hex')
   const plainTextSecret = crypto.randomBytes(32).toString('hex')
@@ -16,7 +17,7 @@ export async function storeClient(name: string) {
 
   console.log(`SAVE: ${plainTextSecret}`)
 
-  const client = await prisma.client.create({
+  const client = await fastify.prisma.client.create({
     data: {
       name,
       apiKey,
@@ -29,21 +30,25 @@ export async function storeClient(name: string) {
   return { client, plainTextSecret }
 }
 
-export async function getClientById(clientId: number) {
-  return await prisma.client.findUniqueOrThrow({
+export async function showClient(fastify: FastifyInstance, clientId: number) {
+  return await fastify.prisma.client.findUniqueOrThrow({
     where: { id: clientId }
   })
 }
 
-export async function updateClient(clientId: number, data: { name?: string; webhookUrl?: string; isActive?: boolean }) {
-  return await prisma.client.update({
+export async function updateClient(
+  fastify: FastifyInstance,
+  clientId: number,
+  data: { name?: string; webhookUrl?: string; isActive?: boolean }
+) {
+  return await fastify.prisma.client.update({
     where: { id: clientId },
     data
   })
 }
 
-export async function destroyClient(clientId: number) {
-  const parcelsCount = await prisma.parcel.count({
+export async function deleteClient(fastify: FastifyInstance, clientId: number) {
+  const parcelsCount = await fastify.prisma.parcel.count({
     where: {
       trackingNumberRel: {
         clientId: clientId
@@ -54,8 +59,9 @@ export async function destroyClient(clientId: number) {
   if (parcelsCount > 0) {
     throw {
       statusCode: 400,
-      error: "Conflict",
-      message: "Cannot delete client with existing shipment records. Please deactivate the client instead to preserve history."
+      error: 'Conflict',
+      message:
+        'Cannot delete client with existing shipment records. Please deactivate the client instead to preserve history.'
     }
   }
 

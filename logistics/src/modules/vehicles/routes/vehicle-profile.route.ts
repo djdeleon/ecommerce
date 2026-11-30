@@ -1,43 +1,56 @@
-import { FastifyInstance } from "fastify";
-import { CreateVehicleProfileBody, CreateVehicleSchema, UpdateVehicleBody, UpdateVehicleParams, UpdateVehicleSchema, DeleteVehicleParams, DeleteVehicleSchema, GetVehicleParams, GetVehicleSchema } from "../schemas/vehicle-profile.schema.js";
-import { vehicleProfiles } from "../paths/vehicle-profile.path.js";
-import { createVehicleProfileHandler, deleteVehicleProfileHandler, indexVehicleProfileHandler, showVehicleProfileHandler, updateVehicleProfileHandler } from "../controllers/vehicle-profile.controller.js";
-import { userAuth } from "#commons/middlewares/user-auth.js";
+import {
+  CreateVehicleProfileSchema,
+  UpdateVehicleProfileSchema,
+  DeleteVehicleProfileSchema,
+  ShowVehicleProfileSchema
+} from '../schemas/vehicle-profile.schema.js'
+import { vehicleProfiles } from '../paths/vehicle-profile.path.js'
+import {
+  createVehicleProfileHandler,
+  deleteVehicleProfileHandler,
+  indexVehicleProfileHandler,
+  showVehicleProfileHandler,
+  updateVehicleProfileHandler
+} from '../controllers/vehicle-profile.controller.js'
+import { userAuth } from '#commons/middlewares/user-auth.js'
+import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 
-export async function vehicleProfileRoutes(fastify: FastifyInstance) {
+const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.get(
     vehicleProfiles.index,
     { preHandler: [userAuth] },
     indexVehicleProfileHandler
   )
 
-  fastify.post<{ Body: CreateVehicleProfileBody }>(
+  fastify.post(
     vehicleProfiles.store,
     {
       preHandler: [userAuth],
-      schema: CreateVehicleSchema
+      schema: CreateVehicleProfileSchema
     },
     createVehicleProfileHandler
   )
 
-  fastify.get<{ Params: GetVehicleParams }>(
+  fastify.get(
     vehicleProfiles.show.url,
     {
       preHandler: [userAuth],
-      schema: GetVehicleSchema
+      schema: ShowVehicleProfileSchema
     },
     showVehicleProfileHandler
   )
 
-  fastify.put<{ Body: UpdateVehicleBody; Params: UpdateVehicleParams }>(
+  fastify.put(
     vehicleProfiles.update.url,
-    { schema: UpdateVehicleSchema },
+    { schema: UpdateVehicleProfileSchema },
     updateVehicleProfileHandler
   )
 
-  fastify.delete<{ Params: DeleteVehicleParams }>(
+  fastify.delete(
     vehicleProfiles.delete.url,
-    { schema: DeleteVehicleSchema },
+    { schema: DeleteVehicleProfileSchema },
     deleteVehicleProfileHandler
   )
 }
+
+export default vehicleProfileRoutes

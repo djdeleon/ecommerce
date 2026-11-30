@@ -1,18 +1,21 @@
-import { FastifyInstance } from "fastify";
-import { storeUser } from "../users/service.js";
-import { RegisterCourierData } from "./schema.js";
-import { UserRole } from "@prisma/client";
+import { FastifyInstance } from 'fastify'
+import { storeUser } from '../users/service.js'
+import { RegisterCourierData } from './schema.js'
+import { UserRole } from '@prisma/client'
 
 export async function dashboardData(fastify: FastifyInstance) {
-    const couriers = await fastify.prisma.courier.findMany();
+  const couriers = await fastify.prisma.courier.findMany()
 
-    return { 
-      couriers, 
-      vehicleTypes: ['Truck', 'Van', 'Bike']
-    }
+  return {
+    couriers,
+    vehicleTypes: ['Truck', 'Van', 'Bike']
+  }
 }
 
-export async function registerCourier(fastify: FastifyInstance, data: RegisterCourierData) {
+export async function registerCourier(
+  fastify: FastifyInstance,
+  data: RegisterCourierData
+) {
   const { user, token } = await storeUser(fastify, {
     ...data,
     role: UserRole.Courier
@@ -23,7 +26,7 @@ export async function registerCourier(fastify: FastifyInstance, data: RegisterCo
       userId: user.id,
       phoneNumber: data.phoneNumber,
       vehicleType: data.vehicleType,
-      status: data.status,
+      status: data.status
     },
     include: {
       user: true

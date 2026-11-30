@@ -1,64 +1,73 @@
-import { FastifyInstance } from "fastify";
-import { CreateSectorBody, UpdateSectorBody } from "./schema.js";
+import { FastifyInstance } from 'fastify'
+import { type CreateSectorBody, type UpdateSectorBody } from './schema.js'
 
+interface SectorRow {
+  id: number
+  code: string
+  facilityId: number
+  createdAt: Date
+  updatedAt: Date
+}
 
-export async function getSectors(fastify: FastifyInstance) {
+export async function indexSector(fastify: FastifyInstance) {
   return await fastify.prisma.sector.findMany({
     include: {
       barangays: true,
-      localBranch: true,
+      facility: true
     },
-    orderBy: { createdAt: 'desc' },
-  });
+    orderBy: { createdAt: 'desc' }
+  })
 }
 
-export async function createSector(
+export async function storeSector(
   fastify: FastifyInstance,
   data: CreateSectorBody
 ) {
   const { code, facilityId, zone, barangayIds } = data
 
-  const [sector] = await fastify.prisma.$queryRaw<any[]>`
-    INSERT INTO "sectors" ("code", "facility_id", "zone", "created_at", "updated_at")
-    VALUES (
-      ${code}, 
-      ${facilityId}, 
-      ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(zone)}), 4326),
-      NOW(),
-      NOW()
-    )
-    RETURNING 
-      id, 
-      code, 
-      "facility_id" AS "facilityId", 
-      "created_at" AS "createdAt", 
-      "updated_at" AS "updatedAt"
-  `
+  return await fastify.prisma.$transaction(async (tx) => {
+    const [sector] = await tx.$queryRaw<SectorRow[]>`
+      INSERT INTO "sectors" ("code", "facility_id", "zone", "created_at", "updated_at")
+      VALUES (
+        ${code}, 
+        ${facilityId}, 
+        ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(zone)}), 4326),
+        NOW(),
+        NOW()
+      )
+      RETURNING 
+        "id", 
+        "code", 
+        "facility_id" AS "facilityId", 
+        "created_at" AS "createdAt", 
+        "updated_at" AS "updatedAt"
+    `
 
-  if (barangayIds) {
-    await fastify.prisma.barangay.updateMany({
-      where: { id: { in: barangayIds } },
-      data: { sectorId: sector.id }
-    })
-  }
+    if (barangayIds && barangayIds.length > 0) {
+      await tx.barangay.updateMany({
+        where: { id: { in: barangayIds } },
+        data: { sectorId: sector.id }
+      })
+    }
 
-  return sector
+    return sector
+  })
 }
 
-export async function getSectorById(fastify: FastifyInstance, id: number) {
+export async function showSector(fastify: FastifyInstance, id: number) {
   const sector = await fastify.prisma.sector.findUnique({
     where: { id },
     include: {
       barangays: true,
-      localBranch: true,
-    },
-  });
+      facility: true
+    }
+  })
 
   if (!sector) {
-    throw new Error('SectorNotFound');
+    throw new Error('SectorNotFound')
   }
 
-  return sector;
+  return sector
 }
 
 export async function updateSector(
@@ -68,53 +77,71 @@ export async function updateSector(
 ) {
   const { code, facilityId, zone, barangayIds } = data
 
-  if (zone) {
-    await fastify.prisma.$executeRaw`
-      UPDATE "sectors"
-      SET 
-        code = COALESCE(${code ?? null}, code),
-        local_branch_id = COALESCE(${facilityId ?? null}, local_branch_id),
-        zone = ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(zone)}), 4326),
-        updated_at = NOW()
-      WHERE id = ${id}
-    `
-  } else {
-    await fastify.prisma.sector.update({
-      where: { id },
-      data: {
-        ...(code && { code }),
-        ...(facilityId && { facilityId }),
-      },
-    })
-  }
+  return await fastify.prisma.$transaction(async (tx) => {
+    let updatedSector: SectorRow | undefined
 
-  const [updatedSector] = await fastify.prisma.$queryRaw<any[]>`
-    SELECT 
-      id, 
-      code, 
-      "local_branch_id" AS "facilityId", 
-      "created_at" AS "createdAt", 
-      "updated_at" AS "updatedAt"
-    FROM "sectors"
-    WHERE id = ${id}
-  `
+    if (zone) {
+      const [row] = await tx.$queryRaw<SectorRow[]>`
+        UPDATE "sectors"
+        SET 
+          "code" = COALESCE(${code ?? null}, "code"),
+          "facility_id" = COALESCE(${facilityId ?? null}, "facility_id"),
+          "zone" = ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(zone)}), 4326),
+          "updated_at" = NOW()
+        WHERE "id" = ${id}
+        RETURNING 
+          "id", 
+          "code", 
+          "facility_id" AS "facilityId", 
+          "created_at" AS "createdAt", 
+          "updated_at" AS "updatedAt"
+      `
+      updatedSector = row
+    } else {
+      updatedSector = await tx.sector.update({
+        where: { id },
+        data: {
+          ...(code !== undefined && { code }),
+          ...(facilityId !== undefined && { facilityId })
+        },
+        select: {
+          id: true,
+          code: true,
+          facilityId: true,
+          createdAt: true,
+          updatedAt: true
+        }
+      })
+    }
 
-  if (barangayIds) {
-    await fastify.prisma.barangay.updateMany({
-      where: { id: { in: barangayIds } },
-      data: { sectorId: updatedSector.id }
-    })
-  }
+    if (!updatedSector) {
+      throw new Error('SectorNotFound')
+    }
 
-  return updatedSector
+    if (barangayIds !== undefined) {
+      // Unassign barangays removed from the sector
+      await tx.barangay.updateMany({
+        where: {
+          sectorId: id,
+          ...(barangayIds.length > 0 && { id: { notIn: barangayIds } })
+        },
+        data: { sectorId: null }
+      })
+
+      if (barangayIds.length > 0) {
+        await tx.barangay.updateMany({
+          where: { id: { in: barangayIds } },
+          data: { sectorId: id }
+        })
+      }
+    }
+
+    return updatedSector
+  })
 }
 
-export async function deleteSector(
-  fastify: FastifyInstance,
-  id: number
-) {
-
+export async function deleteSector(fastify: FastifyInstance, id: number) {
   return await fastify.prisma.sector.delete({
-    where: { id },
+    where: { id }
   })
 }

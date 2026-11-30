@@ -1,8 +1,13 @@
-import { calculateDigest, decryptSecret, encryptSecret } from "#commons/utils/crypto.js";
-import { beforeAll, describe, expect, it } from "vitest";
+import {
+  calculateDigest,
+  decryptSecret,
+  encryptSecret
+} from '#commons/utils/crypto.js'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 describe('Crypto Utilities', () => {
-  const MOCK_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+  const MOCK_KEY =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 
   beforeAll(() => {
     process.env.MASTER_ENCRYPTION_KEY = MOCK_KEY

@@ -10,6 +10,8 @@ export default fp(async function prismaPlugin(fastify: FastifyInstance) {
   fastify.addHook('onClose', async () => {
     await disconnectDb()
 
-    fastify.log.info('PostgreSQL Pool and Prisma Client disconnected successfully.')
+    fastify.log.info(
+      'PostgreSQL Pool and Prisma Client disconnected successfully.'
+    )
   })
 })

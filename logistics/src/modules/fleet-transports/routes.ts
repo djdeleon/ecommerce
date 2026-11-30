@@ -1,8 +1,32 @@
-import { FastifyInstance } from "fastify";
-import { CreateFleetTransportBody, CreateFleetTransportSchema, DeleteFleetTransportSchema, FleetTransportParams, TelemetryFleetTransportBody, TelemetryFleetTransportParams, TelemetryFleetTransportSchema, UpdateFleetTransportBody, UpdateFleetTransportSchema } from "./schema.js";
-import { fleetTransports } from "./paths.js";
-import { userAuth } from "#commons/middlewares/user-auth.js";
-import { arriveFleetTransportHandler, courierTasksFleetTransportHandler, createFleetTransportHandler, deleteFleetTransportHandler, dispatchFleetTransportHandler, indexFleetTransportHandler, returnFleetTransportHandler, schedulesFleetTransportHandler, showFleetTransportHandler, storeFleetTransportHandler, recordTelemetryFleetTransportHandler, updateFleetTransportHandler, departFleetTransportHandler } from "./controller.js";
+import { FastifyInstance } from 'fastify'
+import {
+  CreateFleetTransportBody,
+  CreateFleetTransportSchema,
+  DeleteFleetTransportSchema,
+  FleetTransportParams,
+  TelemetryFleetTransportBody,
+  TelemetryFleetTransportParams,
+  TelemetryFleetTransportSchema,
+  UpdateFleetTransportBody,
+  UpdateFleetTransportSchema
+} from './schema.js'
+import { fleetTransports } from './paths.js'
+import { userAuth } from '#commons/middlewares/user-auth.js'
+import {
+  arriveFleetTransportHandler,
+  courierTasksFleetTransportHandler,
+  createFleetTransportHandler,
+  deleteFleetTransportHandler,
+  dispatchFleetTransportHandler,
+  indexFleetTransportHandler,
+  returnFleetTransportHandler,
+  schedulesFleetTransportHandler,
+  showFleetTransportHandler,
+  storeFleetTransportHandler,
+  recordTelemetryFleetTransportHandler,
+  updateFleetTransportHandler,
+  departFleetTransportHandler
+} from './controller.js'
 
 export default async function routes(fastify: FastifyInstance) {
   fastify.get(
@@ -34,7 +58,8 @@ export default async function routes(fastify: FastifyInstance) {
     {
       schema: CreateFleetTransportSchema,
       preHandler: [userAuth]
-    }, storeFleetTransportHandler
+    },
+    storeFleetTransportHandler
   )
 
   fastify.get<{ Params: FleetTransportParams }>(
@@ -57,7 +82,8 @@ export default async function routes(fastify: FastifyInstance) {
     {
       schema: DeleteFleetTransportSchema,
       preHandler: [userAuth]
-    }, deleteFleetTransportHandler
+    },
+    deleteFleetTransportHandler
   )
 
   fastify.patch<{ Params: FleetTransportParams }>(
@@ -84,7 +110,10 @@ export default async function routes(fastify: FastifyInstance) {
     returnFleetTransportHandler
   )
 
-  fastify.post<{ Params: TelemetryFleetTransportParams; Body: TelemetryFleetTransportBody }>(
+  fastify.post<{
+    Params: TelemetryFleetTransportParams
+    Body: TelemetryFleetTransportBody
+  }>(
     fleetTransports.telemetry.url,
     {
       schema: TelemetryFleetTransportSchema,

@@ -1,5 +1,5 @@
-import { ManifestStatus } from "@prisma/client";
-import { Static, Type } from "@sinclair/typebox"
+import { ManifestStatus } from '@prisma/client'
+import { Static, Type } from '@sinclair/typebox'
 
 export const CreateManifestBodySchema = Type.Object({
   sectorId: Type.Number(),
@@ -8,34 +8,34 @@ export const CreateManifestBodySchema = Type.Object({
   currentWeightGrams: Type.Number(),
   currentVolumeCbm: Type.Number(),
   scheduledTime: Type.String(),
-  parcelIds: Type.Array(Type.Number()),
-});
+  parcelIds: Type.Array(Type.Number())
+})
 
 export const UpdateManifestBodySchema = Type.Partial(
   Type.Object({
     status: Type.Enum(ManifestStatus),
     currentWeightGrams: Type.Number(),
-    currentVolumeCbm: Type.Number(),
+    currentVolumeCbm: Type.Number()
   })
-);
+)
 
 export const CreateManifestSchema = {
-  body: CreateManifestBodySchema,
-};
+  body: CreateManifestBodySchema
+}
 
 export const ManifestParamsSchema = Type.Object({
-  code: Type.String(),
-});
+  code: Type.String()
+})
 
 export const ManifestRouteParamsSchema = {
-  params: ManifestParamsSchema,
-};
+  params: ManifestParamsSchema
+}
 
 export const UpdateManifestSchema = {
   params: ManifestParamsSchema,
-  body: UpdateManifestBodySchema,
-};
+  body: UpdateManifestBodySchema
+}
 
-export type CreateManifestBody = Static<typeof CreateManifestBodySchema>;
-export type ManifestParams = Static<typeof ManifestParamsSchema>;
-export type UpdateManifestBody = Static<typeof UpdateManifestBodySchema>;
+export type CreateManifestBody = Static<typeof CreateManifestBodySchema>
+export type ManifestParams = Static<typeof ManifestParamsSchema>
+export type UpdateManifestBody = Static<typeof UpdateManifestBodySchema>

@@ -1,67 +1,103 @@
-import { FacilityType, ParcelStatus, PipelineStatus } from "@prisma/client";
-import { createCourier, createFacility } from "#factory";
-import { FastifyInstance } from "fastify";
-import { createSector } from "./sector.factory.js";
+import {
+  FacilityType,
+  ParcelStatus,
+  PipelineStatus,
+  Prisma
+} from '@prisma/client'
+import { createCourier, createFacility } from '#factory'
+import { FastifyInstance } from 'fastify'
+import { createSector } from './sector.factory.js'
+import {
+  generateParcelEventDescription,
+  type TrackingEventPayload
+} from '#modules/parcels/state-machine.js'
 
-export async function createParcel(fastify: FastifyInstance, overrides: any = {}) {
-  const randomSuffix = Math.floor(Math.random() * 1000000);
+export interface CreateParcelOverrides extends Partial<Prisma.ParcelUncheckedCreateInput> {
+  clientId?: number
+  parcelAmount?: number
+  pipelineStatus?: PipelineStatus
+}
 
-  let originId = overrides.originFacilityId ?? (await createFacility(fastify, {
-    name: `Origin Mega Hub ${randomSuffix}`,
-  })).id
+export async function createParcel(
+  fastify: FastifyInstance,
+  overrides: CreateParcelOverrides = {}
+) {
+  const randomSuffix = Math.floor(Math.random() * 1000000)
 
-  let originSectorId = null
-  if (!overrides.originFacilityId) {
-    originSectorId = (await createSector(fastify, {
-      localBranchId: originId
-    })).id
-  } else {
+  const originFacility = overrides.originFacilityId
+    ? await fastify.prisma.facility.findUniqueOrThrow({
+        where: { id: overrides.originFacilityId }
+      })
+    : await createFacility(fastify, {
+        name: `Origin Mega Hub ${randomSuffix}`
+      })
+  const originId =
+    overrides.originFacilityId ??
+    (
+      await createFacility(fastify, {
+        name: `Origin Mega Hub ${randomSuffix}`
+      })
+    ).id
+
+  let originSectorId = overrides.originSectorId ?? null
+  if (!originSectorId) {
     const { sectors } = await fastify.prisma.facility.findUniqueOrThrow({
       where: { id: originId },
       include: { sectors: true }
     })
-    originSectorId = sectors[0].id
+    originSectorId =
+      sectors[0]?.id ??
+      (await createSector(fastify, { facilityId: originId })).id
   }
 
-  let destinationId = overrides.destinationFacilityId ?? (await createFacility(fastify, {
-    name: `Destination Distribution Center ${randomSuffix}`,
-    type: FacilityType.DistributionCenter,
-  })).id
+  const destinationId =
+    overrides.destinationFacilityId ??
+    (
+      await createFacility(fastify, {
+        name: `Destination Distribution Center ${randomSuffix}`,
+        type: FacilityType.DistributionCenter
+      })
+    ).id
 
-  let destinationSectorId = null
-  if (!overrides.destinationFacilityId) {
-    destinationSectorId = (await createSector(fastify, {
-      localBranchId: destinationId
-    })).id
-  } else {
+  let destinationSectorId = overrides.destinationSectorId ?? null
+  if (!destinationSectorId) {
     const { sectors } = await fastify.prisma.facility.findUniqueOrThrow({
       where: { id: destinationId },
       include: { sectors: true }
     })
-    destinationSectorId = sectors[0].id
+    destinationSectorId =
+      sectors[0]?.id ??
+      (await createSector(fastify, { facilityId: destinationId })).id
   }
 
   // Seed default Barangay for store/recipient foreign keys
-  const region = await fastify.prisma.region.upsert({
-    where: { id: "1300000000" },
+  await fastify.prisma.region.upsert({
+    where: { id: '1300000000' },
     update: {},
-    create: { id: "1300000000", name: "NCR", code: "NCR" },
-  });
+    create: { id: '1300000000', name: 'NCR', code: 'NCR' }
+  })
   const city = await fastify.prisma.city.upsert({
-    where: { id: "1380600000" },
+    where: { id: '1380600000' },
     update: {},
-    create: { id: "1380600000", name: "Manila", code: "MNL", provinceId: null },
-  });
+    create: { id: '1380600000', name: 'Manila', code: 'MNL', provinceId: null }
+  })
   const brgy = await fastify.prisma.barangay.upsert({
-    where: { id: "1380601148" },
+    where: { id: '1380601148' },
     update: {},
-    create: { id: "1380601148", name: "Barangay 148", code: "NCR-MNL-148", cityId: city.id },
-  });
+    create: {
+      id: '1380601148',
+      name: 'Barangay 148',
+      code: 'NCR-MNL-148',
+      cityId: city.id
+    }
+  })
 
-  const { courier } = await createCourier(fastify, { currentFacilityId: originId });
+  const { courier } = await createCourier(fastify, {
+    currentFacilityId: originId
+  })
 
   // Use provided clientId or fallback to creating a "Default Client"
-  let targetClientId = overrides.clientId;
+  let targetClientId = overrides.clientId
 
   if (!targetClientId) {
     const client = await fastify.prisma.client.upsert({
@@ -71,11 +107,11 @@ export async function createParcel(fastify: FastifyInstance, overrides: any = {}
         name: `Default Client ${randomSuffix}`,
         apiKey: `key-${randomSuffix}`,
         apiSecret: `secret-${randomSuffix}`,
-        webhookUrl: "https://example.com/webhook",
-        webhookSecret: "wh-secret",
-      },
-    });
-    targetClientId = client.id;
+        webhookUrl: 'https://example.com/webhook',
+        webhookSecret: 'wh-secret'
+      }
+    })
+    targetClientId = client.id
   }
 
   // Create Store with mandatory externalFacilityId and barangayId
@@ -84,32 +120,37 @@ export async function createParcel(fastify: FastifyInstance, overrides: any = {}
       clientId: targetClientId,
       externalFacilityId: randomSuffix,
       name: `Store ${randomSuffix}`,
-      contactNumber: "09225325754",
-      streetAddress: "Bulacan 123 Main St.",
-      barangayId: brgy.id,
+      contactNumber: '09225325754',
+      streetAddress: 'Bulacan 123 Main St.',
+      barangayId: brgy.id
     }
-  });
+  })
 
   await fastify.prisma.$executeRaw`
     UPDATE stores
     SET location = ST_SetSRID(ST_MakePoint(${14.22}, ${123.423}), 4326)
     WHERE id = ${store.id}
-  `;
+  `
 
-  const trackingNumber = `TRK-${Date.now()}-${randomSuffix}`;
-  const externalOrderId = `EXT-${randomSuffix}`;
+  const trackingNumber = `TRK-${Date.now()}-${randomSuffix}`
+  const externalOrderId = `EXT-${randomSuffix}`
 
   await fastify.prisma.trackingNumber.create({
     data: {
       number: trackingNumber,
       clientId: targetClientId,
       isAssigned: true,
-      assignedAt: new Date(),
-    },
-  });
+      assignedAt: new Date()
+    }
+  })
 
-  const { clientId, parcelAmount, pipelineStatus, ...parcelOverrides } = overrides;
-  const initialStatus = parcelOverrides.status || ParcelStatus.PendingPickup;
+  const {
+    clientId: _clientId,
+    parcelAmount: _parcelAmount,
+    pipelineStatus,
+    ...parcelOverrides
+  } = overrides
+  const initialStatus = parcelOverrides.status || ParcelStatus.PendingPickup
 
   const parcel = await fastify.prisma.parcel.create({
     data: {
@@ -120,8 +161,8 @@ export async function createParcel(fastify: FastifyInstance, overrides: any = {}
       heightCm: 10,
       widthCm: 15,
       calculatedCbm: 0.003,
-      declaredValue: 500.00,
-      shippingServiceType: "R",
+      declaredValue: 500.0,
+      shippingServiceType: 'R',
       originSectorId: originSectorId,
       currentSectorId: null,
       destinationSectorId: destinationSectorId,
@@ -131,48 +172,58 @@ export async function createParcel(fastify: FastifyInstance, overrides: any = {}
       sortingCodeCache: `HUB-BUL-SKY-05`,
       routingPipelineCache: `BUL-NL`,
       storeId: store.id,
-      recipientName: "Doe John",
-      recipientAddress: "Marilao San Pablo 123 St.",
-      recipientPhone: "09244562453",
+      recipientName: 'Doe John',
+      recipientAddress: 'Marilao San Pablo 123 St.',
+      recipientPhone: '09244562453',
       recipientBarangayId: brgy.id,
       assignedCourierId: courier.id,
       status: initialStatus,
-      ...parcelOverrides,
-    },
-  });
+      ...parcelOverrides
+    }
+  })
 
-  await seedParcelTrackingLogs(fastify, parcel.id, initialStatus);
+  await seedParcelLogs(fastify, parcel.id, initialStatus, {
+    recipientName: parcel.recipientName,
+    hubName: originFacility.name,
+    courierName: `${courier.user.firstName} ${courier.user.lastName}`
+  })
 
   if (pipelineStatus) {
-    await seedParcelPipeline(fastify, parcel.id, originId, pipelineStatus);
+    await seedParcelPipeline(fastify, parcel.id, originId, pipelineStatus)
   }
 
   await fastify.prisma.$executeRaw`
     UPDATE parcels
     SET recipient_location = ST_SetSRID(ST_MakePoint(${14.22}, ${123.423}), 4326)
     WHERE id = ${parcel.id}
-  `;
+  `
 
-  return parcel;
+  return parcel
 }
 
 /**
  * Helper to seed parcel facility pipelines and status history.
  */
-async function seedParcelPipeline(fastify: FastifyInstance, parcelId: number, facilityId: number, targetPipelineStatus: PipelineStatus) {
+async function seedParcelPipeline(
+  fastify: FastifyInstance,
+  parcelId: number,
+  facilityId: number,
+  targetPipelineStatus: PipelineStatus
+) {
   const pipelineSequence: PipelineStatus[] = [
     PipelineStatus.Incoming,
     PipelineStatus.Arrived,
-    PipelineStatus.Departed,
-  ];
+    PipelineStatus.Departed
+  ]
 
-  const targetIndex = pipelineSequence.indexOf(targetPipelineStatus);
-  const statusesToSeed = targetIndex !== -1
-    ? pipelineSequence.slice(0, targetIndex + 1)
-    : [PipelineStatus.Incoming, targetPipelineStatus];
+  const targetIndex = pipelineSequence.indexOf(targetPipelineStatus)
+  const statusesToSeed =
+    targetIndex !== -1
+      ? pipelineSequence.slice(0, targetIndex + 1)
+      : [PipelineStatus.Incoming, targetPipelineStatus]
 
   if (!statusesToSeed.includes(PipelineStatus.Incoming)) {
-    statusesToSeed.unshift(PipelineStatus.Incoming);
+    statusesToSeed.unshift(PipelineStatus.Incoming)
   }
 
   for (const status of statusesToSeed) {
@@ -180,63 +231,147 @@ async function seedParcelPipeline(fastify: FastifyInstance, parcelId: number, fa
       data: {
         parcelId,
         facilityId,
-        sequenceOrder: status === PipelineStatus.Incoming ? 1 : status === PipelineStatus.Arrived ? 2 : 3,
+        sequenceOrder:
+          status === PipelineStatus.Incoming
+            ? 1
+            : status === PipelineStatus.Arrived
+              ? 2
+              : 3,
         status,
-        arrivedAt: status === PipelineStatus.Arrived || status === PipelineStatus.Departed ? new Date() : null,
-        departedAt: status === PipelineStatus.Departed ? new Date() : null,
-      },
-    });
+        arrivedAt:
+          status === PipelineStatus.Arrived ||
+          status === PipelineStatus.Departed
+            ? new Date()
+            : null,
+        departedAt: status === PipelineStatus.Departed ? new Date() : null
+      }
+    })
   }
 }
 
+interface SeedParcelLogContext {
+  recipientName: string
+  hubName?: string
+  courierName?: string
+  plateNumber?: string
+  bagCode?: string
+  reason?: string
+}
+
+function buildTrackingEventPayload(
+  status: ParcelStatus,
+  context: SeedParcelLogContext
+): TrackingEventPayload {
+  switch (status) {
+    case ParcelStatus.Delivered:
+      return {
+        status: ParcelStatus.Delivered,
+        recipientName: context.recipientName
+      }
+    case ParcelStatus.FailedDelivery:
+      return {
+        status: ParcelStatus.FailedDelivery,
+        reason: context.reason ?? 'Recipient unavailable at delivery address'
+      }
+    case ParcelStatus.Rejected:
+      return {
+        status: ParcelStatus.Rejected,
+        reason: context.reason ?? 'Package refused by recipient'
+      }
+    case ParcelStatus.PickedUp:
+      return {
+        status: ParcelStatus.PickedUp,
+        courierName: context.courierName,
+        plateNumber: context.plateNumber
+      }
+    case ParcelStatus.OutForDelivery:
+      return {
+        status: ParcelStatus.OutForDelivery,
+        courierName: context.courierName
+      }
+    case ParcelStatus.Bagged:
+      return {
+        status: ParcelStatus.Bagged,
+        bagCode: context.bagCode,
+        hubName: context.hubName
+      }
+    case ParcelStatus.ArrivedAtOriginHub:
+    case ParcelStatus.DepartedFromOriginHub:
+    case ParcelStatus.ArrivedAtHub:
+    case ParcelStatus.Sorting:
+    case ParcelStatus.DepartedFromHub:
+    case ParcelStatus.ArrivedAtDestinationHub:
+      return {
+        status,
+        hubName: context.hubName
+      }
+    case ParcelStatus.PendingPickup:
+    case ParcelStatus.ReadyForPickup:
+    default:
+      return { status: ParcelStatus.PendingPickup }
+  }
+}
 
 /**
- * Helper to seed tracking log history sequentially based on ParcelStatus progression.
+ * Helper to seed parcel log history sequentially based on ParcelStatus progression.
  */
-async function seedParcelTrackingLogs(fastify: FastifyInstance, parcelId: number, currentStatus: ParcelStatus) {
+async function seedParcelLogs(
+  fastify: FastifyInstance,
+  parcelId: number,
+  currentStatus: ParcelStatus,
+  context: SeedParcelLogContext
+) {
+  console.log({ currentStatus })
   const firstMileSequence: ParcelStatus[] = [
     ParcelStatus.PendingPickup,
     ParcelStatus.ReadyForPickup,
     ParcelStatus.PickedUp,
     ParcelStatus.ArrivedAtOriginHub,
-    ParcelStatus.DepartedFromOriginHub,
-  ];
+    ParcelStatus.DepartedFromOriginHub
+  ]
 
   const midMileSequence: ParcelStatus[] = [
     ParcelStatus.Sorting,
     ParcelStatus.Bagged,
     ParcelStatus.DepartedFromHub,
     ParcelStatus.ArrivedAtHub,
-    ParcelStatus.ArrivedAtDestinationHub,
-  ];
+    ParcelStatus.ArrivedAtDestinationHub
+  ]
 
   const lastMileSequence: ParcelStatus[] = [
     ParcelStatus.OutForDelivery,
     ParcelStatus.Delivered,
     ParcelStatus.FailedDelivery,
-    ParcelStatus.Rejected,
-  ];
+    ParcelStatus.Rejected
+  ]
 
-  const allStatuses = [...firstMileSequence, ...midMileSequence, ...lastMileSequence];
-  const targetIndex = allStatuses.indexOf(currentStatus);
+  const allStatuses = [
+    ...firstMileSequence,
+    ...midMileSequence,
+    ...lastMileSequence
+  ]
+  console.log({ allStatuses })
+  const targetIndex = allStatuses.indexOf(currentStatus)
 
-  const statusesToLog = targetIndex !== -1
-    ? allStatuses.slice(0, targetIndex + 1)
-    : [ParcelStatus.PendingPickup, currentStatus];
+  const statusesToLog =
+    targetIndex !== -1
+      ? allStatuses.slice(0, targetIndex + 1)
+      : [ParcelStatus.PendingPickup, currentStatus]
 
   if (!statusesToLog.includes(ParcelStatus.PendingPickup)) {
-    statusesToLog.unshift(ParcelStatus.PendingPickup);
+    statusesToLog.unshift(ParcelStatus.PendingPickup)
   }
 
-  // Stagger timestamps incrementally so `createdAt` sorting is strictly chronological
-  for (const [index, status] of statusesToLog.entries()) {
-    await fastify.prisma.parcelLog.create({
-      data: {
-        parcelId,
-        status,
-        description: `Parcel status updated to ${status}`,
-        createdAt: new Date(Date.now() + index * 1000), // Incremental timestamps
-      },
-    });
-  }
+  const baseTime = Date.now()
+
+  await fastify.prisma.parcelLog.createMany({
+    data: statusesToLog.map((status, index) => ({
+      parcelId,
+      status,
+      description: generateParcelEventDescription(
+        buildTrackingEventPayload(status, context)
+      ),
+      createdAt: new Date(baseTime + index * 1000)
+    }))
+  })
 }

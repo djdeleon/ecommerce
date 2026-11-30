@@ -1,47 +1,47 @@
-import { FastifyInstance } from "fastify";
-import { createFacility } from "./facility.factory.js";
-import { TransitMode } from "@prisma/client";
-import { createNetworkLeg as createNetworkLegService } from "../../src/modules/network-legs/service.js";
+import { FastifyInstance } from 'fastify'
+import { TransitMode } from '@prisma/client'
+import { createFacility } from './facility.factory.js'
+import { storeNetworkLeg } from '#modules/network-legs/service.js'
+import { type CreateNetworkLegBody } from '#modules/network-legs/schema.js'
 
-export async function createNetworkLeg(fastify: FastifyInstance, overrides = {}) {
-  const randomSuffix = Math.floor(Math.random() * 10000);
+export async function createNetworkLeg(
+  fastify: FastifyInstance,
+  overrides: Partial<CreateNetworkLegBody> = {}
+) {
+  const randomSuffix = Math.floor(Math.random() * 9000)
 
-  let sourceFacilityId = (overrides as any).sourceFacilityId;
-  if (!sourceFacilityId) {
-    const facility = await createFacility(fastify, { name: `Origin Hub ${randomSuffix}` });
-    sourceFacilityId = facility.id;
-  }
+  const sourceFacilityId =
+    overrides.sourceFacilityId ??
+    (
+      await createFacility(fastify, {
+        name: `Origin Hub ${randomSuffix}`
+      })
+    ).id
 
-  let destinationFacilityId = (overrides as any).destinationFacilityId;
-  if (!destinationFacilityId) {
-    const facility = await createFacility(fastify, { name: `Destination Hub ${randomSuffix}` });
-    destinationFacilityId = facility.id;
-  }
+  const destinationFacilityId =
+    overrides.destinationFacilityId ??
+    (
+      await createFacility(fastify, {
+        name: `Destination Hub ${randomSuffix}`
+      })
+    ).id
 
-  const laneCode = (overrides as any).laneCode ?? `LANE-${randomSuffix}`;
-  const distanceMtr = (overrides as any).distanceMtr ?? 45;
-  const vehicleProfile = (overrides as any).vehicleProfile ?? 'Aluminum Van';
-  const baseTransitDuration = (overrides as any).baseTransitDuration ?? 7200;
-  const mode = (overrides as any).mode ?? TransitMode.HighwayLinehaul;
-  const cutOffTime = (overrides as any).cutOffTime ?? '18:00:00';
-
-  const route = (overrides as any).route ?? {
-    type: "LineString",
-    coordinates: [
-      [120.98, 14.75],
-      [121.05, 14.80]
-    ]
-  };
-
-  return await createNetworkLegService(fastify, {
+  return await storeNetworkLeg(fastify, {
+    laneCode: `LANE-${randomSuffix}`,
+    distanceMtr: 45,
+    vehicleProfile: 'Aluminum Van',
+    baseTransitDuration: 7200,
+    mode: TransitMode.HighwayLinehaul,
+    cutOffTime: '18:00:00',
+    route: {
+      type: 'LineString',
+      coordinates: [
+        [120.98, 14.75],
+        [121.05, 14.8]
+      ]
+    },
+    ...overrides,
     sourceFacilityId,
-    destinationFacilityId,
-    laneCode,
-    distanceMtr,
-    vehicleProfile,
-    baseTransitDuration,
-    mode,
-    cutOffTime,
-    route,
+    destinationFacilityId
   })
 }

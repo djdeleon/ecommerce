@@ -1,9 +1,9 @@
-import { compilePath } from "#commons/utils/path-compiler.js";
+import { compilePath } from '#commons/utils/path-compiler.js'
 
 const createPath = (path: string) => {
-  const fn = (code: string | number) => compilePath(path, { code });
-  fn.url = path;
-  return fn;
+  const fn = (code: string | number) => compilePath(path, { code })
+  fn.url = path
+  return fn
 }
 
 export const manifests = {
@@ -16,5 +16,5 @@ export const manifests = {
   complete: createPath('/api/v1/manifests/:code/complete'),
   arrive: createPath('/api/v1/manifests/:code/arrive'),
   cancel: createPath('/api/v1/manifests/:code/cancel'),
-  delete: createPath('/api/v1/manifests/:code'),
-} as const;
+  delete: createPath('/api/v1/manifests/:code')
+} as const

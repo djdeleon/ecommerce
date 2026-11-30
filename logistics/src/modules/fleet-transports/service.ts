@@ -1,8 +1,19 @@
-import { FastifyInstance } from "fastify";
-import { TelemetryFleetTransportBody, UpdateFleetTransportBody } from "./schema.js";
-import { UserRole, CourierStatus, MasterBagStatus, FleetTransportType, PhysicalVehicleStatus, ParcelStatus, PipelineStatus, ManifestStatus } from "@prisma/client";
-import { generateParcelEventDescription } from "../parcels/state-machine.js";
-
+import { FastifyInstance } from 'fastify'
+import {
+  TelemetryFleetTransportBody,
+  UpdateFleetTransportBody
+} from './schema.js'
+import {
+  UserRole,
+  CourierStatus,
+  MasterBagStatus,
+  FleetTransportType,
+  PhysicalVehicleStatus,
+  ParcelStatus,
+  PipelineStatus,
+  ManifestStatus
+} from '@prisma/client'
+import { generateParcelEventDescription } from '../parcels/state-machine.js'
 
 export async function indexFleetTransport(fastify: FastifyInstance) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
@@ -24,13 +35,19 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
           }
         }
       },
-      masterBags: true,
+      masterBags: true
     },
     orderBy: { scheduledTime: 'asc' }
   })
 
-  const allStoreIds = [...new Set(fleetTransports.flatMap(ft => ft.manifest?.parcels.map(p => p.storeId).filter(Boolean) || []))]
-  let storeCoordsMap: Record<number, { lng: number; lat: number }> = {}
+  const allStoreIds = [
+    ...new Set(
+      fleetTransports.flatMap(
+        (ft) => ft.manifest?.parcels.map((p) => p.storeId).filter(Boolean) || []
+      )
+    )
+  ]
+  const storeCoordsMap: Record<number, { lng: number; lat: number }> = {}
 
   if (allStoreIds.length > 0) {
     const storesRaw: any = await fastify.prisma.$queryRaw`
@@ -43,8 +60,14 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
     })
   }
 
-  const allDeliveryParcelIds = [...new Set(fleetTransports.flatMap(ft => ft.delivery?.parcels.map(p => p.id) || []))]
-  let customerCoordsMap: Record<number, { lng: number; lat: number }> = {}
+  const allDeliveryParcelIds = [
+    ...new Set(
+      fleetTransports.flatMap(
+        (ft) => ft.delivery?.parcels.map((p) => p.id) || []
+      )
+    )
+  ]
+  const customerCoordsMap: Record<number, { lng: number; lat: number }> = {}
 
   if (allDeliveryParcelIds.length > 0) {
     const customersRaw: any = await fastify.prisma.$queryRaw`
@@ -57,9 +80,11 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
     })
   }
 
-  const formattedData = fleetTransports.map(ft => {
-    const isDelivery = ft.scheduledFor === 'Delivery';
-    const targetParcels = isDelivery ? (ft.delivery?.parcels || []) : (ft.manifest?.parcels || []);
+  const formattedData = fleetTransports.map((ft) => {
+    const isDelivery = ft.scheduledFor === 'Delivery'
+    const targetParcels = isDelivery
+      ? ft.delivery?.parcels || []
+      : ft.manifest?.parcels || []
 
     return {
       id: ft.id,
@@ -69,8 +94,12 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
       networkLegId: ft.networkLegId,
       facilityName: ft.facility.name,
       email: ft.courier?.user.email || '-',
-      courierName: ft.courier ? `${ft.courier.user.firstName} ${ft.courier.user.lastName}` : 'Unassigned',
-      vehicleDetail: ft.vehicle ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})` : 'Unassigned',
+      courierName: ft.courier
+        ? `${ft.courier.user.firstName} ${ft.courier.user.lastName}`
+        : 'Unassigned',
+      vehicleDetail: ft.vehicle
+        ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})`
+        : 'Unassigned',
       scheduledFor: ft.scheduledFor,
       type: ft.scheduledFor,
       scheduledTime: ft.scheduledTime,
@@ -78,20 +107,30 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
       manifestStatus: ft.manifest?.status,
       deliveryCode: ft.delivery?.code,
       deliveryStatus: ft.delivery?.status,
-      parcels: targetParcels.map(p => ({
+      parcels: targetParcels.map((p) => ({
         ...p,
-        ...(isDelivery ? {
-          customerLocation: {
-            coordinates: customerCoordsMap[p.id] ? [customerCoordsMap[p.id].lng, customerCoordsMap[p.id].lat] : null
-          }
-        } : {
-          store: p.storeId && storeCoordsMap[p.storeId] ? {
-            ...p.store,
-            location: {
-              coordinates: [storeCoordsMap[p.storeId].lng, storeCoordsMap[p.storeId].lat]
+        ...(isDelivery
+          ? {
+              customerLocation: {
+                coordinates: customerCoordsMap[p.id]
+                  ? [customerCoordsMap[p.id].lng, customerCoordsMap[p.id].lat]
+                  : null
+              }
             }
-          } : null
-        })
+          : {
+              store:
+                p.storeId && storeCoordsMap[p.storeId]
+                  ? {
+                      ...p.store,
+                      location: {
+                        coordinates: [
+                          storeCoordsMap[p.storeId].lng,
+                          storeCoordsMap[p.storeId].lat
+                        ]
+                      }
+                    }
+                  : null
+            })
       })),
       masterBags: ft.masterBags || [],
       route: ft.route || null
@@ -101,10 +140,13 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
   return formattedData
 }
 
-export async function courierTasks(fastify: FastifyInstance, courierId: number) {
+export async function courierTasks(
+  fastify: FastifyInstance,
+  courierId: number
+) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
     where: {
-      courierId,
+      courierId
       // dispatchedAt: null,
       // arrivedAt: null,
     },
@@ -126,13 +168,19 @@ export async function courierTasks(fastify: FastifyInstance, courierId: number) 
           }
         }
       },
-      masterBags: true,
+      masterBags: true
     },
     orderBy: { scheduledTime: 'asc' }
   })
 
-  const allStoreIds = [...new Set(fleetTransports.flatMap(ft => ft.manifest?.parcels.map(p => p.storeId).filter(Boolean) || []))]
-  let storeCoordsMap: Record<number, { lng: number; lat: number }> = {}
+  const allStoreIds = [
+    ...new Set(
+      fleetTransports.flatMap(
+        (ft) => ft.manifest?.parcels.map((p) => p.storeId).filter(Boolean) || []
+      )
+    )
+  ]
+  const storeCoordsMap: Record<number, { lng: number; lat: number }> = {}
 
   if (allStoreIds.length > 0) {
     const storesRaw: any = await fastify.prisma.$queryRaw`
@@ -145,8 +193,14 @@ export async function courierTasks(fastify: FastifyInstance, courierId: number) 
     })
   }
 
-  const allDeliveryParcelIds = [...new Set(fleetTransports.flatMap(ft => ft.delivery?.parcels.map(p => p.id) || []))]
-  let customerCoordsMap: Record<number, { lng: number; lat: number }> = {}
+  const allDeliveryParcelIds = [
+    ...new Set(
+      fleetTransports.flatMap(
+        (ft) => ft.delivery?.parcels.map((p) => p.id) || []
+      )
+    )
+  ]
+  const customerCoordsMap: Record<number, { lng: number; lat: number }> = {}
 
   if (allDeliveryParcelIds.length > 0) {
     const customersRaw: any = await fastify.prisma.$queryRaw`
@@ -159,16 +213,22 @@ export async function courierTasks(fastify: FastifyInstance, courierId: number) 
     })
   }
 
-  const formattedData = fleetTransports.map(ft => {
-    const isDelivery = ft.scheduledFor === 'Delivery';
-    const targetParcels = isDelivery ? (ft.delivery?.parcels || []) : (ft.manifest?.parcels || []);
+  const formattedData = fleetTransports.map((ft) => {
+    const isDelivery = ft.scheduledFor === 'Delivery'
+    const targetParcels = isDelivery
+      ? ft.delivery?.parcels || []
+      : ft.manifest?.parcels || []
 
     return {
       id: ft.id,
       facilityName: ft.facility.name,
       email: ft.courier?.user.email || '-',
-      courierName: ft.courier ? `${ft.courier.user.firstName} ${ft.courier.user.lastName}` : 'Unassigned',
-      vehicleDetail: ft.vehicle ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})` : 'Unassigned',
+      courierName: ft.courier
+        ? `${ft.courier.user.firstName} ${ft.courier.user.lastName}`
+        : 'Unassigned',
+      vehicleDetail: ft.vehicle
+        ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})`
+        : 'Unassigned',
       scheduledFor: ft.scheduledFor,
       type: ft.scheduledFor,
       scheduledTime: ft.scheduledTime,
@@ -176,20 +236,30 @@ export async function courierTasks(fastify: FastifyInstance, courierId: number) 
       manifestStatus: ft.manifest?.status,
       deliveryCode: ft.delivery?.code,
       deliveryStatus: ft.delivery?.status,
-      parcels: targetParcels.map(p => ({
+      parcels: targetParcels.map((p) => ({
         ...p,
-        ...(isDelivery ? {
-          customerLocation: {
-            coordinates: customerCoordsMap[p.id] ? [customerCoordsMap[p.id].lng, customerCoordsMap[p.id].lat] : null
-          }
-        } : {
-          store: p.storeId && storeCoordsMap[p.storeId] ? {
-            ...p.store,
-            location: {
-              coordinates: [storeCoordsMap[p.storeId].lng, storeCoordsMap[p.storeId].lat]
+        ...(isDelivery
+          ? {
+              customerLocation: {
+                coordinates: customerCoordsMap[p.id]
+                  ? [customerCoordsMap[p.id].lng, customerCoordsMap[p.id].lat]
+                  : null
+              }
             }
-          } : null
-        })
+          : {
+              store:
+                p.storeId && storeCoordsMap[p.storeId]
+                  ? {
+                      ...p.store,
+                      location: {
+                        coordinates: [
+                          storeCoordsMap[p.storeId].lng,
+                          storeCoordsMap[p.storeId].lat
+                        ]
+                      }
+                    }
+                  : null
+            })
       })),
       masterBags: ft.masterBags || [],
       route: ft.route || null
@@ -202,46 +272,55 @@ export async function courierTasks(fastify: FastifyInstance, courierId: number) 
 export async function schedules(fastify: FastifyInstance, facilityId: number) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
     where: {
-      facilityId,
+      facilityId
     },
     include: {
       facility: true,
       courier: { include: { user: true } },
       vehicle: { include: { vehicleProfile: true } },
       manifest: true,
-      delivery: true,
+      delivery: true
     },
     orderBy: { scheduledTime: 'asc' }
   })
 
-  const formattedData = fleetTransports.map(ft => {
+  const formattedData = fleetTransports.map((ft) => {
     return {
       id: ft.id,
       facilityName: ft.facility.name,
       email: ft.courier?.user.email || '-',
-      courierName: ft.courier ? `${ft.courier.user.firstName} ${ft.courier.user.lastName}` : 'Unassigned',
-      vehicleDetail: ft.vehicle ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})` : 'Unassigned',
+      courierName: ft.courier
+        ? `${ft.courier.user.firstName} ${ft.courier.user.lastName}`
+        : 'Unassigned',
+      vehicleDetail: ft.vehicle
+        ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})`
+        : 'Unassigned',
       scheduledFor: ft.scheduledFor,
       type: ft.scheduledFor,
       scheduledTime: ft.scheduledTime,
       manifestCodes: ft.manifest?.code,
       manifestStatus: ft.manifest?.status,
       deliveryCode: ft.delivery?.code,
-      deliveryStatus: ft.delivery?.status,
+      deliveryStatus: ft.delivery?.status
     }
   })
 
   return formattedData
 }
 
-export async function getCreateData(fastify: FastifyInstance, facilityId?: number) {
+export async function getCreateData(
+  fastify: FastifyInstance,
+  facilityId?: number
+) {
   console.log({ facilityId })
   const fleetTransportTypes = Object.values(FleetTransportType)
 
-  const facilityFilter = facilityId ? { assignedFacilityId: facilityId } : {};
-  const vehicleFacilityFilter = facilityId ? { assignedFacilityId: facilityId } : {};
-  const legFacilityFilter = facilityId ? { sourceFacilityId: facilityId } : {};
-  const bagFacilityFilter = facilityId ? { currentFacilityId: facilityId } : {};
+  const facilityFilter = facilityId ? { assignedFacilityId: facilityId } : {}
+  const vehicleFacilityFilter = facilityId
+    ? { assignedFacilityId: facilityId }
+    : {}
+  const legFacilityFilter = facilityId ? { sourceFacilityId: facilityId } : {}
+  const bagFacilityFilter = facilityId ? { currentFacilityId: facilityId } : {}
 
   const [couriers, vehicles, legs, masterBags] = await Promise.all([
     fastify.prisma.user.findMany({
@@ -260,17 +339,17 @@ export async function getCreateData(fastify: FastifyInstance, facilityId?: numbe
       where: { ...bagFacilityFilter, status: MasterBagStatus.Sealed },
       include: { nextFacility: true }
     })
-  ]);
+  ])
 
-  return { fleetTransportTypes, couriers, vehicles, legs, masterBags };
+  return { fleetTransportTypes, couriers, vehicles, legs, masterBags }
 }
 
 export async function storeFleetTransport(fastify: FastifyInstance, data: any) {
-  const { masterBagIds, ...scheduleData } = data;
+  const { masterBagIds, ...scheduleData } = data
 
   return await fastify.prisma.$transaction(async (tx) => {
     const fleetTransport = await tx.fleetTransport.create({
-      data: scheduleData,
+      data: scheduleData
     })
 
     if (masterBagIds && masterBagIds.length > 0) {
@@ -280,7 +359,7 @@ export async function storeFleetTransport(fastify: FastifyInstance, data: any) {
       })
     }
 
-    return fleetTransport;
+    return fleetTransport
   })
 }
 
@@ -298,24 +377,29 @@ export async function showFleetTransport(fastify: FastifyInstance, id: number) {
       networkLeg: {
         include: {
           sourceFacility: true,
-          destinationFacility: true,
+          destinationFacility: true
         }
       },
       manifest: true,
       delivery: true,
       masterBags: true
     }
-  });
+  })
 
   if (!fleetTransport) {
-    throw { statusCode: 404, message: 'Fleet Transport not found.' };
+    throw { statusCode: 404, message: 'Fleet Transport not found.' }
   }
 
-  return fleetTransport;
+  return fleetTransport
 }
 
-export async function updateFleetTransport(fastify: FastifyInstance, id: number, data: UpdateFleetTransportBody) {
-  const { courierId, vehicleId, networkLegId, scheduledTime, scheduledFor } = data
+export async function updateFleetTransport(
+  fastify: FastifyInstance,
+  id: number,
+  data: UpdateFleetTransportBody
+) {
+  const { courierId, vehicleId, networkLegId, scheduledTime, scheduledFor } =
+    data
 
   return await fastify.prisma.fleetTransport.update({
     where: { id },
@@ -324,16 +408,22 @@ export async function updateFleetTransport(fastify: FastifyInstance, id: number,
       ...(courierId !== undefined && { courierId: courierId ?? null }),
       ...(vehicleId && { vehicleId }),
       ...(networkLegId !== undefined && { networkLegId: networkLegId ?? null }),
-      ...(scheduledTime && { scheduledTime }),
-    },
+      ...(scheduledTime && { scheduledTime })
+    }
   })
 }
 
-export async function deleteFleetTransport(fastify: FastifyInstance, id: number) {
+export async function deleteFleetTransport(
+  fastify: FastifyInstance,
+  id: number
+) {
   return await fastify.prisma.fleetTransport.delete({ where: { id } })
 }
 
-export async function dispatchFleetTransport(fastify: FastifyInstance, id: number) {
+export async function dispatchFleetTransport(
+  fastify: FastifyInstance,
+  id: number
+) {
   const fleetTransport = await fastify.prisma.fleetTransport.update({
     where: { id },
     data: { dispatchedAt: new Date() },
@@ -357,11 +447,19 @@ export async function dispatchFleetTransport(fastify: FastifyInstance, id: numbe
   return fleetTransport
 }
 
-export async function arriveFleetTransport(fastify: FastifyInstance, id: number) {
-  const fleetTranport = await fastify.prisma.fleetTransport.findUniqueOrThrow({ where: { id } })
+export async function arriveFleetTransport(
+  fastify: FastifyInstance,
+  id: number
+) {
+  const fleetTranport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
+    where: { id }
+  })
 
   if (!fleetTranport.dispatchedAt) {
-    throw { statusCode: 400, message: "Cannot arrive a run that hasn't been dispatched." };
+    throw {
+      statusCode: 400,
+      message: "Cannot arrive a run that hasn't been dispatched."
+    }
   }
 
   return await fastify.prisma.fleetTransport.update({
@@ -370,11 +468,19 @@ export async function arriveFleetTransport(fastify: FastifyInstance, id: number)
   })
 }
 
-export async function returnFleetTransport(fastify: FastifyInstance, id: number) {
-  const fleetTransport = await fastify.prisma.fleetTransport.findUnique({ where: { id } })
+export async function returnFleetTransport(
+  fastify: FastifyInstance,
+  id: number
+) {
+  const fleetTransport = await fastify.prisma.fleetTransport.findUnique({
+    where: { id }
+  })
 
   if (!fleetTransport?.arrivedAt) {
-    throw { statusCode: 400, message: "Cannot arrive a run that hasn't been arrived." }
+    throw {
+      statusCode: 400,
+      message: "Cannot arrive a run that hasn't been arrived."
+    }
   }
 
   return await fastify.prisma.$transaction(async (tx) => {
@@ -407,7 +513,10 @@ export async function returnFleetTransport(fastify: FastifyInstance, id: number)
   })
 }
 
-export async function departFleetTransport(fastify: FastifyInstance, id: number) {
+export async function departFleetTransport(
+  fastify: FastifyInstance,
+  id: number
+) {
   const schedule = await fastify.prisma.fleetTransport.findUnique({
     where: { id },
     include: {
@@ -439,7 +548,10 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
 
   if (schedule.scheduledFor === 'LineHaul') {
     if (!schedule.networkLeg) {
-      throw { statusCode: 400, message: 'Line-Haul schedule must have an assigned Network Leg route.' }
+      throw {
+        statusCode: 400,
+        message: 'Line-Haul schedule must have an assigned Network Leg route.'
+      }
     }
 
     // Get source facility location (Facility A)
@@ -449,7 +561,7 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
         `.catch(() => [])
 
     const srcLng = sourceFacLoc[0]?.lng || 121.04
-    const srcLat = sourceFacLoc[0]?.lat || 14.50
+    const srcLat = sourceFacLoc[0]?.lat || 14.5
 
     const routeGeoRaw: any = await fastify.prisma.$queryRaw`
           SELECT ST_AsGeoJSON(route)::json as geo FROM network_legs WHERE id = ${schedule.networkLegId}
@@ -461,15 +573,15 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
       where: { id: schedule.id },
       data: {
         route: routeGeometry,
-        dispatchedAt: new Date(),
+        dispatchedAt: new Date()
       }
-    });
+    })
 
-    const masterBagIds = schedule.masterBags.map(b => b.id)
+    const masterBagIds = schedule.masterBags.map((b) => b.id)
     if (masterBagIds.length > 0) {
       const masterBags = await fastify.prisma.masterBag.updateManyAndReturn({
         where: { id: { in: masterBagIds } },
-        data: { status: MasterBagStatus.Dispatched },
+        data: { status: MasterBagStatus.Dispatched }
       })
 
       for (const bagId of masterBagIds) {
@@ -496,7 +608,10 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
             data: {
               parcelId: parcel.id,
               status: ParcelStatus.DepartedFromOriginHub,
-              description: generateParcelEventDescription({ status: ParcelStatus.DepartedFromOriginHub, hubName: schedule.facility.name })
+              description: generateParcelEventDescription({
+                status: ParcelStatus.DepartedFromOriginHub,
+                hubName: schedule.facility.name
+              })
             }
           })
 
@@ -505,14 +620,14 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
               parcelId: parcel.id,
               facilityId: schedule.facility.id,
               sequenceOrder: 3,
-              status: PipelineStatus.Departed,
+              status: PipelineStatus.Departed
             }
           })
 
           await fastify.prisma.parcelFacilityPipeline.create({
             data: {
               parcelId: parcel.id,
-              facilityId: schedule.networkLeg.destinationFacilityId,
+              facilityId: schedule.networkLeg.destinationFacilityId
             }
           })
         }
@@ -538,13 +653,17 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
         route: routeGeometry,
         distanceMeters: schedule.networkLeg.distanceMtr || 0,
         durationSeconds: schedule.networkLeg.baseTransitDuration || 0,
-        destinationFacility: schedule.networkLeg.destinationFacility?.name || 'Destination Hub'
+        destinationFacility:
+          schedule.networkLeg.destinationFacility?.name || 'Destination Hub'
       }
     }
   }
 
   if (!schedule.manifest && !schedule.delivery) {
-    throw { statusCode: 404, message: 'Schedule must be associated with a Manifest or Delivery.' }
+    throw {
+      statusCode: 404,
+      message: 'Schedule must be associated with a Manifest or Delivery.'
+    }
   }
 
   const facilityLoc: any = await fastify.prisma.$queryRaw`
@@ -553,15 +672,18 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
       `.catch(() => [])
 
   const facLng = facilityLoc[0]?.lng || 121.04
-  const facLat = facilityLoc[0]?.lat || 14.50
+  const facLat = facilityLoc[0]?.lat || 14.5
 
-  const isDelivery = !!schedule.delivery;
-  const parcels = isDelivery ? schedule.delivery!.parcels : schedule.manifest!.parcels;
+  const isDelivery = !!schedule.delivery
+  const parcels = isDelivery
+    ? schedule.delivery!.parcels
+    : schedule.manifest!.parcels
 
-  let coordsMap: Record<number, { lng: number; lat: number; name?: string }> = {}
+  const coordsMap: Record<number, { lng: number; lat: number; name?: string }> =
+    {}
 
   if (isDelivery) {
-    const parcelIds = parcels.map(p => p.id);
+    const parcelIds = parcels.map((p) => p.id)
     if (parcelIds.length > 0) {
       const customersRaw: any = await fastify.prisma.$queryRaw`
             SELECT id, customer_name AS "name", ST_X(customer_location::geometry) as lng, ST_Y(customer_location::geometry) as lat 
@@ -573,7 +695,7 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
       })
     }
   } else {
-    const storeIds = [...new Set(parcels.map(p => p.storeId).filter(Boolean))]
+    const storeIds = [...new Set(parcels.map((p) => p.storeId).filter(Boolean))]
     if (storeIds.length > 0) {
       const storesRaw: any = await fastify.prisma.$queryRaw`
             SELECT id, name, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
@@ -589,18 +711,20 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
   const coordinatesList = [`${facLng},${facLat}`]
   const stopDetails: any[] = []
 
-  parcels.forEach(p => {
-    const key = isDelivery ? p.id : p.storeId;
+  parcels.forEach((p) => {
+    const key = isDelivery ? p.id : p.storeId
     if (!key) throw new Error('ParcelKeyNotFound')
 
-    const targetCoord = coordsMap[key];
+    const targetCoord = coordsMap[key]
 
     if (targetCoord && targetCoord.lng && targetCoord.lat) {
       coordinatesList.push(`${targetCoord.lng},${targetCoord.lat}`)
       stopDetails.push({
         parcelId: p.id,
         trackingNumber: p.trackingNumber,
-        ...(isDelivery ? { customerName: targetCoord.name } : { storeId: p.storeId, storeName: targetCoord.name }),
+        ...(isDelivery
+          ? { customerName: targetCoord.name }
+          : { storeId: p.storeId, storeName: targetCoord.name }),
         lng: targetCoord.lng,
         lat: targetCoord.lat
       })
@@ -614,7 +738,7 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
     const coordsString = coordinatesList.join(';')
     const osrmRes: any = await fetch(
       `https://router.project-osrm.org/trip/v1/driving/${coordsString}?source=first&roundtrip=true&overview=full&geometries=geojson`
-    ).then(res => res.json())
+    ).then((res) => res.json())
 
     if (osrmRes.trips && osrmRes.trips.length > 0) {
       osrmRouteData = osrmRes.trips[0]
@@ -628,30 +752,30 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
   await fastify.prisma.fleetTransport.update({
     where: { id: schedule.id },
     data: { route: osrmRouteData ? osrmRouteData.geometry : undefined }
-  });
+  })
 
   if (isDelivery && schedule.delivery) {
     await fastify.prisma.delivery.update({
       where: { id: schedule.delivery.id },
       data: { status: 'Loading' }
-    });
+    })
     await fastify.prisma.deliveryLog.create({
       data: {
         deliveryId: schedule.delivery.id,
         status: 'Loading'
       }
-    });
+    })
   } else if (schedule.manifest) {
     await fastify.prisma.manifest.update({
       where: { id: schedule.manifest.id },
       data: { status: ManifestStatus.Accumulating }
-    });
+    })
     await fastify.prisma.manifestLog.create({
       data: {
         manifestId: schedule.manifest.id,
         status: ManifestStatus.Accumulating
       }
-    });
+    })
   }
 
   await fastify.prisma.vehicleLocationLog.create({
@@ -677,17 +801,20 @@ export async function departFleetTransport(fastify: FastifyInstance, id: number)
   }
 }
 
-
-export async function recordTelemetryFleetTransport(fastify: FastifyInstance, id: number, data: TelemetryFleetTransportBody) {
-  const { longitude, latitude, speed = 35, heading = 0 } = data;
+export async function recordTelemetryFleetTransport(
+  fastify: FastifyInstance,
+  id: number,
+  data: TelemetryFleetTransportBody
+) {
+  const { longitude, latitude, speed = 35, heading = 0 } = data
 
   const schedule = await fastify.prisma.fleetTransport.findUnique({
     where: { id },
     select: { vehicleId: true }
-  });
+  })
 
   if (!schedule) {
-    throw { statusCode: 404, message: 'Schedule not found.' };
+    throw { statusCode: 404, message: 'Schedule not found.' }
   }
 
   return await fastify.prisma.vehicleLocationLog.create({

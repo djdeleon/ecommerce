@@ -1,10 +1,10 @@
-import { Coordinates } from "#commons/types.js";
-import { PrismaClient } from "@prisma/client/extension";
+import { Coordinates } from '#commons/types.js'
+import { PrismaClient } from '@prisma/client/extension'
 
 interface CreateStoreData {
-  name: string;
-  contactNumber: string;
-  address: string;
+  name: string
+  contactNumber: string
+  address: string
   coordinates: Coordinates
 }
 

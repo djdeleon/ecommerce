@@ -1,9 +1,9 @@
-import { beforeAll, describe, expect, test } from "vitest";
-import { CourierStatus, UserRole } from "@prisma/client";
-import { createCourier, createFacility } from "#factory";
-import { FastifyInstance } from "fastify";
-import { createUser } from "../factory/user.factory.js";
-import { couriers } from "../../src/modules/couriers/paths.js";
+import { beforeAll, describe, expect, test } from 'vitest'
+import { CourierStatus, UserRole } from '@prisma/client'
+import { createCourier, createFacility } from '#factory'
+import { FastifyInstance } from 'fastify'
+import { createUser } from '#factory/user.factory.js'
+import { couriers } from '#modules/couriers/paths.js'
 
 describe('Couriers Domain', () => {
   let app: FastifyInstance
@@ -15,7 +15,7 @@ describe('Couriers Domain', () => {
   test('an admin can view courier dashboard', async () => {
     const admin = await createUser(app, UserRole.Admin)
 
-    await createCourier(app);
+    await createCourier(app)
 
     const response = await app.inject({
       method: 'GET',
@@ -26,28 +26,28 @@ describe('Couriers Domain', () => {
     })
 
     expect(response.statusCode).toBe(200)
-    expect(response.json().message).toBe("Couriers retrieved.")
+    expect(response.json().message).toBe('Couriers retrieved.')
     expect(response.json().data.vehicleTypes.length).toBe(3)
     expect(response.json().data.couriers.length).toBe(1)
   })
 
   test('a courier can register', async () => {
-    const facility = await createFacility(app);
+    const facility = await createFacility(app)
     const payload = {
-      email: "courier@example.com",
-      password: "secretPassword123",
-      firstName: "Courier First",
-      lastName: "Courier Last",
+      email: 'courier@example.com',
+      password: 'secretPassword123',
+      firstName: 'Courier First',
+      lastName: 'Courier Last',
       phoneNumber: '09756748574',
-      vehicleType: "truck",
+      vehicleType: 'truck',
       status: CourierStatus.Available,
-      assignedFacilityId: facility.id,
+      assignedFacilityId: facility.id
     }
 
     const response = await app.inject({
       method: 'POST',
       url: couriers.store,
-      body: payload,
+      body: payload
     })
 
     const body = response.json()
@@ -67,7 +67,7 @@ describe('Couriers Domain', () => {
         firstName: payload.firstName,
         lastName: payload.lastName,
         email: payload.email,
-        role: UserRole.Courier,
+        role: UserRole.Courier
       }
     })
 

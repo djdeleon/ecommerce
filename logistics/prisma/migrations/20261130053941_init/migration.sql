@@ -1,7 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS postgis;
 
 -- CreateEnum
-CREATE TYPE "FacilityType" AS ENUM ('mega_gateway', 'distribution_center', 'local_branch');
+CREATE TYPE "facility_type" AS ENUM ('mega_gateway', 'distribution_center', 'local_branch');
 
 -- CreateEnum
 CREATE TYPE "CourierStatus" AS ENUM ('available', 'busy', 'offline');
@@ -13,7 +13,7 @@ CREATE TYPE "UserRole" AS ENUM ('admin', 'manager', 'clerk', 'courier', 'custome
 CREATE TYPE "HandoffType" AS ENUM ('courier_pickup', 'sender_dropoff');
 
 -- CreateEnum
-CREATE TYPE "parcel_status" AS ENUM ('pending_pickup', 'ready_for_pickup', 'picked_up', 'arrived_at_origin_hub', 'departed_from_origin_hub', 'arrived_at_hub', 'sorting', 'bagged', 'departed_from_hub', 'arrived_at_destination_hub', 'out_for_delivery', 'delivered', 'failed_delivery', 'rejected');
+CREATE TYPE "parcel_status" AS ENUM ('booked', 'pending_pickup', 'ready_for_pickup', 'picked_up', 'arrived_at_origin_hub', 'dropped_at_origin_hub', 'departed_from_origin_hub', 'arrived_at_hub', 'offloaded', 'sorting', 'bagged', 'in_cargo', 'departed_from_hub', 'arrived_at_destination_hub', 'out_for_delivery', 'delivered', 'failed_delivery', 'rejected');
 
 -- CreateEnum
 CREATE TYPE "ShippingServiceType" AS ENUM ('regular', 'express', 'bulky');
@@ -34,7 +34,7 @@ CREATE TYPE "MasterBagStatus" AS ENUM ('open', 'full', 'sealed', 'dispatched', '
 CREATE TYPE "SortingBatchStatus" AS ENUM ('scheduled', 'active', 'completed', 'cancelled');
 
 -- CreateEnum
-CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'accumulating', 'dispatched', 'completed', 'arrived', 'cancelled');
+CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'dispatched', 'accumulating', 'completed', 'arrived', 'cancelled');
 
 -- CreateEnum
 CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'loading', 'dispatched', 'completed', 'arrived');
@@ -104,7 +104,7 @@ CREATE TABLE "facilities" (
     "code" VARCHAR(15) NOT NULL,
     "address" TEXT NOT NULL,
     "location" geometry(Point, 4326),
-    "type" "FacilityType" NOT NULL,
+    "type" "facility_type" NOT NULL,
     "parent_id" INTEGER,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
@@ -156,7 +156,7 @@ CREATE TABLE "fleet_transports" (
     "dispatched_at" TIMESTAMP(3),
     "arrived_at" TIMESTAMP(3),
     "returned_at" TIMESTAMP(3),
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "scheduled_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "fleet_transports_pkey" PRIMARY KEY ("id")
@@ -176,6 +176,17 @@ CREATE TABLE "sorting_batches" (
     "updated_at" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "sorting_batches_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "sorting_batch_logs" (
+    "id" SERIAL NOT NULL,
+    "sorting_batch_id" INTEGER NOT NULL,
+    "status" "SortingBatchStatus" NOT NULL DEFAULT 'scheduled',
+    "description" TEXT NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "sorting_batch_logs_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -202,6 +213,7 @@ CREATE TABLE "master_bag_logs" (
     "id" SERIAL NOT NULL,
     "master_bag_id" INTEGER NOT NULL,
     "status" "MasterBagStatus" NOT NULL DEFAULT 'open',
+    "description" TEXT NOT NULL,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "master_bag_logs_pkey" PRIMARY KEY ("id")
@@ -476,6 +488,7 @@ CREATE TABLE "manifest_logs" (
     "id" SERIAL NOT NULL,
     "manifest_id" INTEGER NOT NULL,
     "status" "ManifestStatus" NOT NULL DEFAULT 'scheduled',
+    "description" TEXT NOT NULL,
     "recorded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -593,6 +606,9 @@ ALTER TABLE "fleet_transports" ADD CONSTRAINT "fleet_transports_network_leg_id_f
 
 -- AddForeignKey
 ALTER TABLE "sorting_batches" ADD CONSTRAINT "sorting_batches_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "sorting_batch_logs" ADD CONSTRAINT "sorting_batch_logs_sorting_batch_id_fkey" FOREIGN KEY ("sorting_batch_id") REFERENCES "sorting_batches"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "master_bags" ADD CONSTRAINT "master_bags_sorting_batch_id_fkey" FOREIGN KEY ("sorting_batch_id") REFERENCES "sorting_batches"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

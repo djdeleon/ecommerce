@@ -1,4 +1,4 @@
-import { FastifyInstance } from "fastify";
+import { FastifyInstance } from 'fastify'
 import {
   CreateManifestBody,
   CreateManifestSchema,
@@ -6,12 +6,23 @@ import {
   ManifestParamsSchema,
   ManifestRouteParamsSchema,
   UpdateManifestBody,
-  UpdateManifestSchema,
-} from "./schema.js";
-import { userAuth } from "#commons/middlewares/user-auth.js";
-import { manifests } from "./paths.js";
-import { accumulateManifestHandler, arriveManifestHandler, cancelManifestHandler, completeManifestHandler, createManifestHandler, deleteManifestHandler, dispatchManifestHandler, indexManifestHandler, showManifestHandler, updateManifestHandler } from "./controller.js";
-import { requireFacility } from "#commons/middlewares/facility-guard.js";
+  UpdateManifestSchema
+} from './schema.js'
+import { userAuth } from '#commons/middlewares/user-auth.js'
+import { manifests } from './paths.js'
+import {
+  accumulateManifestHandler,
+  arriveManifestHandler,
+  cancelManifestHandler,
+  completeManifestHandler,
+  createManifestHandler,
+  deleteManifestHandler,
+  dispatchManifestHandler,
+  indexManifestHandler,
+  showManifestHandler,
+  updateManifestHandler
+} from './controller.js'
+import { requireFacility } from '#commons/middlewares/facility-guard.js'
 
 export default async function routes(fastify: FastifyInstance) {
   fastify.get(
@@ -24,7 +35,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.store,
     {
       schema: CreateManifestSchema,
-      preHandler: [userAuth, requireFacility],
+      preHandler: [userAuth, requireFacility]
     },
     createManifestHandler
   )
@@ -33,7 +44,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.show.url,
     {
       schema: ManifestRouteParamsSchema,
-      preHandler: [userAuth, requireFacility],
+      preHandler: [userAuth, requireFacility]
     },
     showManifestHandler
   )
@@ -42,7 +53,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.update.url,
     {
       schema: UpdateManifestSchema,
-      preHandler: [userAuth, requireFacility],
+      preHandler: [userAuth, requireFacility]
     },
     updateManifestHandler
   )
@@ -78,7 +89,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.arrive.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema,
+      schema: ManifestParamsSchema
     },
     arriveManifestHandler
   )
@@ -87,7 +98,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.cancel.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema,
+      schema: ManifestParamsSchema
     },
     cancelManifestHandler
   )
@@ -96,7 +107,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.delete.url,
     {
       schema: ManifestRouteParamsSchema,
-      preHandler: [userAuth, requireFacility],
+      preHandler: [userAuth, requireFacility]
     },
     deleteManifestHandler
   )
