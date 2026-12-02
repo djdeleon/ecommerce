@@ -1,7 +1,9 @@
 import { FastifyInstance } from 'fastify'
 import { CreateParcelCommand } from './parcel.commands.js'
-import { HandoffType, ParcelStatus } from '@prisma/client'
+import { HandoffType } from '@prisma/client'
 import { generateTrackingNumbers } from '../../tracking-numbers/service.js'
+import { calculateRoutingPipeline } from '#modules/routing/service.js'
+import { generateSortingCode } from '#commons/utils/sorting-code.js'
 
 export async function createParcel(
   fastify: FastifyInstance,
@@ -20,6 +22,7 @@ export async function createParcel(
     recipientBarangayId,
     recipientCoordinates,
     handoffType,
+    status,
     originFacilityId,
     actor
   } = command
@@ -59,8 +62,6 @@ export async function createParcel(
       include: { sector: { include: { facility: true } } }
     })
   ])
-  console.log(originBarangay)
-  console.log(destinationBarangay)
 
   if (!originBarangay || !destinationBarangay) {
     throw new Error('InvalidBarangay')
@@ -78,16 +79,22 @@ export async function createParcel(
   const resolvedOriginFacilityId = originFacilityId ?? originSector.facilityId
   const resolvedDestinationFacilityId = destinationSector.facilityId
 
-  console.log({ isDropoff })
-
-  const initialStatus = isDropoff
-    ? ParcelStatus.ArrivedAtOriginHub
-    : ParcelStatus.PendingPickup
-
   // Compute Logistics Metrics & Cache Strings
   const calculatedCbm = (lengthCm * widthCm * heightCm) / 1_000_000
-  const sortingCodeCache = `${destinationSector.code}-${shippingServiceType}`
-  const routingPipelineCache = `${resolvedOriginFacilityId}->${resolvedDestinationFacilityId}`
+
+  // ==========================================
+  // CALCULATE DYNAMIC ROUTING & SORTING CODE
+  // ==========================================
+  const routingPipeline = await calculateRoutingPipeline(
+    fastify,
+    originBarangay?.sector?.facilityId,
+    destinationBarangay?.sector?.facilityId
+  )
+
+  const sortingCode = generateSortingCode(
+    routingPipeline,
+    destinationSector.code
+  )
 
   return await fastify.prisma.$transaction(async (tx) => {
     const trackingNumbers = await generateTrackingNumbers(tx, { size: 1 })
@@ -112,14 +119,14 @@ export async function createParcel(
         originFacilityId: resolvedOriginFacilityId,
         destinationFacilityId: resolvedDestinationFacilityId,
         currentFacilityId: isDropoff ? resolvedOriginFacilityId : null,
-        sortingCodeCache,
-        routingPipelineCache,
+        sortingCode,
+        routingPipeline,
         recipientName,
         recipientPhone,
         recipientAddress,
         recipientBarangayId,
         handoffType,
-        status: initialStatus
+        status
       },
       include: {
         store: true,
@@ -136,7 +143,6 @@ export async function createParcel(
 
     // Save PostGIS Point if coordinates were provided
     if (recipientCoordinates) {
-      console.log({ recipientCoordinates })
       await tx.$executeRaw`
         UPDATE "parcels"
         SET recipient_location = ST_SetSRID(ST_MakePoint(${recipientCoordinates.lng}, ${recipientCoordinates.lat}), 4326)
@@ -156,7 +162,7 @@ export async function createParcel(
     await tx.parcelLog.create({
       data: {
         parcelId: parcel.id,
-        status: initialStatus,
+        status,
         description: isDropoff
           ? `Parcel dropped off at branch (Created by ${actor.role})`
           : `Parcel booked for courier pickup (Created by ${actor.role})`

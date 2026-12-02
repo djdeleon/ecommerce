@@ -34,13 +34,14 @@ enum UserRole {
 }
 
 enum HandoffType {
+  Undecided     @map("undecided")
   CourierPickup @map("courier_pickup")
   SenderDropoff @map("sender_dropoff")
 }
 
 enum ParcelStatus {
-  Booked                  @map("booked")
   // First-Mile Lifecycle
+  Booked                  @map("booked")
   PendingPickup           @map("pending_pickup")
   ReadyForPickup          @map("ready_for_pickup")
   PickedUp                @map("picked_up")
@@ -176,7 +177,7 @@ model City {
 
 model Sector {
   id                     Int                  @id @default(autoincrement())
-  code                   String               @db.VarChar(15) // REG-PROV-CIT-(2-Digit Alphanumeric) e.g., R03-BUL-SJD-01, R03-BUL-SJD-02, R03-BUL-PAM-01
+  code                   String               @unique @db.VarChar(15) // REG-PROV-CIT-(2-Digit Alphanumeric) e.g., R03-BUL-SJD-01, R03-BUL-SJD-02, R03-BUL-PAM-01
   zone                   Unsupported("geometry(Polygon, 4326)")?
 
   facilityId             Int                  @map("facility_id")
@@ -274,11 +275,11 @@ model NetworkLeg {
   destinationFacilityId  Int                  @map("destination_facility_id")
   destinationFacility    Facility             @relation("DestinationLegs", fields: [destinationFacilityId], references: [id], onDelete: Restrict)
 
-  laneCode               String               @db.VarChar(20) @map("lane_code")  // e.g., "N-C-LZN", "CEB-LZN-RORO"
+  laneCode               String               @db.VarChar(20) @map("lane_code") // e.g., "N-C-LZN", "CEB-LZN"
   route                  Unsupported("geometry(LineString, 4326)")
-  distanceMtr            Int                  @map("distance_mtr")                // stored in meters
+  distanceMtr            Int                  @map("distance_mtr")              // stored in meters
   vehicleProfile         String               @map("vehicle_profile")
-  baseTransitDuration    Int                  @map("base_transit_duration")      // e.g., 3600 (in secords) 1 hour
+  baseTransitDuration    Int                  @map("base_transit_duration")     // e.g., 3600 (in secords) 1 hour
   mode                   TransitMode
 
   cutOffTime             DateTime             @db.Time() @map("cut_off_time")
@@ -634,8 +635,8 @@ model Parcel {
   currentFacilityId     Int?                  @map("current_facility_id")
   currentFacility       Facility?             @relation("CurrentFacility", fields: [currentFacilityId], references: [id], onDelete: Restrict)
 
-  sortingCodeCache      String                @db.VarChar(50) @map("sorting_code_cache")
-  routingPipelineCache  String                @map("routing_pipeline_cache")
+  sortingCode           String                @db.VarChar(50) @map("sorting_code")
+  routingPipeline       String                @map("routing_pipeline")
 
   recipientName         String                @map("recipient_name")
   recipientPhone        String                @map("recipient_phone")
@@ -644,12 +645,12 @@ model Parcel {
   recipientBarangay     Barangay              @relation(fields: [recipientBarangayId], references: [id], onDelete: Restrict)
   recipientLocation     Unsupported("geometry(Point, 4326)")? @map("recipient_location")
   
-  handoffType           HandoffType           @default(CourierPickup) @map("handoff_type")
+  handoffType           HandoffType           @default(Undecided) @map("handoff_type")
 
   assignedCourierId     Int?                  @map("assigned_courier_id")
   assignedCourier       Courier?              @relation(fields: [assignedCourierId], references: [id], onDelete: SetNull)
 
-  status                ParcelStatus        @default(PendingPickup)
+  status                ParcelStatus          @default(PendingPickup)
 
   manifestId            Int?                  @map("manifest_id")
   manifest              Manifest?             @relation(fields: [manifestId], references: [id], onDelete: SetNull)

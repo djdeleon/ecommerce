@@ -11,6 +11,8 @@ import {
   generateParcelEventDescription,
   type TrackingEventPayload
 } from '#modules/parcels/state-machine.js'
+import { calculateRoutingPipeline } from '#modules/routing/service.js'
+import { generateSortingCode } from '#commons/utils/sorting-code.js'
 
 export interface CreateParcelOverrides extends Partial<Prisma.ParcelUncheckedCreateInput> {
   clientId?: number
@@ -69,6 +71,25 @@ export async function createParcel(
       sectors[0]?.id ??
       (await createSector(fastify, { facilityId: destinationId })).id
   }
+
+  // Fetch destination sector code for sorting code generation
+  const destinationSector = await fastify.prisma.sector.findUniqueOrThrow({
+    where: { id: destinationSectorId }
+  })
+
+  // ==========================================
+  // CALCULATE DYNAMIC ROUTING & SORTING CODE
+  // ==========================================
+  const routingPipeline = await calculateRoutingPipeline(
+    fastify,
+    originId,
+    destinationId
+  )
+
+  const sortingCode = generateSortingCode(
+    routingPipeline,
+    destinationSector.code
+  )
 
   // Seed default Barangay for store/recipient foreign keys
   await fastify.prisma.region.upsert({
@@ -169,8 +190,8 @@ export async function createParcel(
       originFacilityId: originId,
       destinationFacilityId: destinationId,
       currentFacilityId: originId,
-      sortingCodeCache: `HUB-BUL-SKY-05`,
-      routingPipelineCache: `BUL-NL`,
+      sortingCode,
+      routingPipeline,
       storeId: store.id,
       recipientName: 'Doe John',
       recipientAddress: 'Marilao San Pablo 123 St.',
