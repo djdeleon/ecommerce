@@ -1,10 +1,10 @@
-import { FastifyReply, FastifyRequest } from "fastify";
+import { FastifyReply, FastifyRequest } from 'fastify'
 
 export async function userAuth(req: FastifyRequest, rep: FastifyReply) {
   try {
     const { prisma } = req.server
 
-    await req.jwtVerify();
+    await req.jwtVerify()
 
     const userId = (req.user as any).id
 

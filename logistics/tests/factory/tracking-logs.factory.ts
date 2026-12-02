@@ -1,10 +1,11 @@
-import { ShipmentStatus } from "@prisma/client"
-import { generateEventDescription } from "../../src/modules/tracking-logs/logisticsEventDictionary.js"
-import { FastifyInstance } from "fastify"
+import { ParcelStatus } from '@prisma/client'
+import { FastifyInstance } from 'fastify'
 
-export async function createTrackingLog(fastify: FastifyInstance, parcelId: number, status: ShipmentStatus = ShipmentStatus.PendingPickup) {
-  // const description = generateEventDescription({ status:  })
-
+export async function createTrackingLog(
+  fastify: FastifyInstance,
+  parcelId: number,
+  status: ParcelStatus = ParcelStatus.PendingPickup
+) {
   const parcel = await fastify.prisma.parcel.update({
     where: { id: parcelId },
     data: {
@@ -12,11 +13,11 @@ export async function createTrackingLog(fastify: FastifyInstance, parcelId: numb
     }
   })
 
-  return await fastify.prisma.trackingLog.create({
+  return await fastify.prisma.parcelLog.create({
     data: {
       parcelId: parcel.id,
       status,
-      description: 'sample',
+      description: 'sample'
     }
   })
 }

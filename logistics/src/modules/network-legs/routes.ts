@@ -1,79 +1,50 @@
-import { FastifyInstance } from "fastify";
+import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import {
-  CreateNetworkLegBody,
   CreateNetworkLegSchema,
-  DeleteNetworkLegParams,
   DeleteNetworkLegSchema,
-  GetNetworkLegSchema,
-  UpdateNetworkLegBody,
-  UpdateNetworkLegParams,
-  UpdateNetworkLegSchema,
-} from "./schema.js";
-import { createNetworkLeg, deleteNetworkLeg, getNetworkLegById, getNetworkLegs, updateNetworkLeg } from "./service.js";
-import { networkLegs } from "./paths.js";
-import { userAuth } from "#commons/middlewares/user-auth.js";
-import parseId from "#commons/utils/id-parser.js";
+  ShowNetworkLegSchema,
+  UpdateNetworkLegSchema
+} from './schema.js'
+import { networkLegs } from './paths.js'
+import { userAuth } from '#commons/middlewares/user-auth.js'
+import {
+  deleteNetworkLegHandler,
+  indexNetworkLegHandler,
+  showNetworkLegHandler,
+  storeNetworkLegHandler,
+  updateNetworkLegHandler
+} from './controller.js'
 
-export default async function routes(fastify: FastifyInstance) {
-  fastify.get(networkLegs.index, { preHandler: [userAuth] }, async (req, rep) => {
-    const data = await getNetworkLegs(fastify)
+const routes: FastifyPluginAsyncTypebox = async (fastify) => {
+  fastify.get(
+    networkLegs.index,
+    { preHandler: [userAuth] },
+    indexNetworkLegHandler
+  )
 
-    return rep.code(200).send({
-      message: 'Network legs retrieved successfully.',
-      data,
-    })
-  })
-
-  fastify.post<{ Body: CreateNetworkLegBody }>(
+  fastify.post(
     networkLegs.store,
     { schema: CreateNetworkLegSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const data = await createNetworkLeg(fastify, req.body)
-
-      return rep.code(201).send({
-        message: 'Network leg created successfully.',
-        data,
-      })
-    }
+    storeNetworkLegHandler
   )
 
-  fastify.get<{ Params: { id: string } }>(networkLegs.show.url,
-    { schema: GetNetworkLegSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const id = parseId(req.params.id)
-      const data = await getNetworkLegById(fastify, id)
-
-      return rep.code(200).send({
-        message: 'Network leg retrieved successfully.',
-        data,
-      })
-    }
+  fastify.get(
+    networkLegs.show.url,
+    { schema: ShowNetworkLegSchema, preHandler: [userAuth] },
+    showNetworkLegHandler
   )
 
-  fastify.put<{ Body: UpdateNetworkLegBody; Params: UpdateNetworkLegParams }>(
+  fastify.put(
     networkLegs.update.url,
     { schema: UpdateNetworkLegSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const id = parseId(req.params.id)
-      const data = await updateNetworkLeg(fastify, id, req.body)
-
-      return rep.code(200).send({
-        message: 'Network leg updated successfully.',
-        data,
-      })
-    }
+    updateNetworkLegHandler
   )
 
-  fastify.delete<{ Params: DeleteNetworkLegParams }>(
+  fastify.delete(
     networkLegs.delete.url,
     { schema: DeleteNetworkLegSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const id = parseId(req.params.id)
-      await deleteNetworkLeg(fastify, id)
-
-      return rep.code(200).send({
-        message: 'Network leg deleted successfully.',
-      })
-    }
+    deleteNetworkLegHandler
   )
 }
+
+export default routes

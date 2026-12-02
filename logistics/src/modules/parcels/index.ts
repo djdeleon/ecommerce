@@ -1,6 +1,3 @@
-import { FastifyInstance } from "fastify";
-import parcelRoutes from "./routes.js";
+import { FastifyInstance } from 'fastify'
 
-export default async function parcelModule(fastify: FastifyInstance) {
-  await fastify.register(parcelRoutes)
-}
+export default async function parcelModule(fastify: FastifyInstance) {}

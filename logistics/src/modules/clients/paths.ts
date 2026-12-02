@@ -1,9 +1,9 @@
-import { compilePath } from "#commons/utils/path-compiler.js";
+import { compilePath } from '#commons/utils/path-compiler.js'
 
 const createPath = (path: string) => {
-  const fn = (id: string | number) => compilePath(path, { id });
-  fn.url = path;
-  return fn;
+  const fn = (id: string | number) => compilePath(path, { id })
+  fn.url = path
+  return fn
 }
 
 export const clients = {
@@ -11,5 +11,5 @@ export const clients = {
   store: '/api/v1/clients',
   show: createPath('/api/v1/clients/:id'),
   update: createPath('/api/v1/clients/:id'),
-  destroy: createPath('/api/v1/clients/:id'),
-} as const;
+  delete: createPath('/api/v1/clients/:id')
+} as const

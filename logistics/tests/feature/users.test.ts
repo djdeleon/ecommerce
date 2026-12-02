@@ -1,7 +1,7 @@
-import { FastifyInstance } from "fastify";
-import { beforeAll, describe, expect, test } from "vitest";
-import { UserRole } from "@prisma/client";
-import { users } from "../../src/modules/users/paths.js";
+import { FastifyInstance } from 'fastify'
+import { beforeAll, describe, expect, test } from 'vitest'
+import { UserRole } from '@prisma/client'
+import { users } from '#modules/users/paths.js'
 
 describe('User HTTP Routes', () => {
   let app: FastifyInstance
@@ -11,7 +11,7 @@ describe('User HTTP Routes', () => {
   })
 
   test('admin can register', async () => {
-    const randomSuffix = Math.floor(Math.random() * 10000);
+    const randomSuffix = Math.floor(Math.random() * 10000)
 
     const response = await app.inject({
       method: 'POST',
@@ -20,7 +20,7 @@ describe('User HTTP Routes', () => {
         firstName: 'Admin',
         lastName: 'User',
         email: `user-${randomSuffix}@example.com`,
-        password: 'secretPassword123',
+        password: 'secretPassword123'
       }
     })
 
@@ -36,7 +36,7 @@ describe('User HTTP Routes', () => {
   })
 
   test('a user trying to register with an email that already exists will receive an error', async () => {
-    const randomSuffix = Math.floor(Math.random() * 10000);
+    const randomSuffix = Math.floor(Math.random() * 10000)
 
     await app.inject({
       method: 'POST',
@@ -65,11 +65,11 @@ describe('User HTTP Routes', () => {
     })
 
     expect(response.statusCode).toBe(400)
-    expect(response.json().error).toBe("Email already registered.")
+    expect(response.json().error).toBe('Email already registered.')
   })
 
   test('a user can login', async () => {
-    const randomSuffix = Math.floor(Math.random() * 10000);
+    const randomSuffix = Math.floor(Math.random() * 10000)
 
     const response = await app.inject({
       method: 'POST',
@@ -108,7 +108,7 @@ describe('User HTTP Routes', () => {
         lastName: 'User',
         email: `query-${Math.floor(Math.random() * 10000)}@example.com`,
         password: 'hashedPassword',
-        role: UserRole.Manager,
+        role: UserRole.Manager
       }
     })
 
@@ -133,7 +133,7 @@ describe('User HTTP Routes', () => {
         lastName: 'User',
         email: `query-${Math.floor(Math.random() * 10000)}@example.com`,
         password: 'hashedPassword',
-        role: UserRole.Manager,
+        role: UserRole.Manager
       }
     })
 
@@ -157,8 +157,20 @@ describe('User HTTP Routes', () => {
 
     await app.prisma.user.createMany({
       data: [
-        { firstName: 'Role', lastName: 'Manager', email: managerEmail, password: 'hashedPassword', role: UserRole.Manager },
-        { firstName: 'Role', lastName: 'Courier', email: courierEmail, password: 'hashedPassword', role: UserRole.Courier },
+        {
+          firstName: 'Role',
+          lastName: 'Manager',
+          email: managerEmail,
+          password: 'hashedPassword',
+          role: UserRole.Manager
+        },
+        {
+          firstName: 'Role',
+          lastName: 'Courier',
+          email: courierEmail,
+          password: 'hashedPassword',
+          role: UserRole.Courier
+        }
       ]
     })
 
@@ -186,13 +198,13 @@ describe('User HTTP Routes', () => {
         lastName: 'User',
         email: `detail-${Math.floor(Math.random() * 10000)}@example.com`,
         password: 'hashedPassword',
-        role: UserRole.Clerk,
+        role: UserRole.Clerk
       }
     })
 
     const response = await app.inject({
       method: 'GET',
-      url: users.detail(user.id),
+      url: users.detail(user.id)
     })
 
     expect(response.statusCode).toBe(200)
@@ -207,7 +219,7 @@ describe('User HTTP Routes', () => {
         lastName: 'User',
         email: `update-${Math.floor(Math.random() * 10000)}@example.com`,
         password: 'hashedPassword',
-        role: UserRole.Clerk,
+        role: UserRole.Clerk
       }
     })
 
@@ -233,13 +245,13 @@ describe('User HTTP Routes', () => {
         lastName: 'User',
         email: `delete-${Math.floor(Math.random() * 10000)}@example.com`,
         password: 'hashedPassword',
-        role: UserRole.Courier,
+        role: UserRole.Courier
       }
     })
 
     const response = await app.inject({
       method: 'DELETE',
-      url: users.delete(user.id),
+      url: users.delete(user.id)
     })
 
     expect(response.statusCode).toBe(200)

@@ -1,4 +1,4 @@
-import { Type, Static } from "@sinclair/typebox";
+import { Type, Static } from '@sinclair/typebox'
 
 export const CreateDeliverySchema = {
   body: Type.Object({
@@ -8,8 +8,8 @@ export const CreateDeliverySchema = {
     currentWeightGrams: Type.Number(),
     currentVolumeCbm: Type.Number(),
     scheduledTime: Type.String(),
-    parcelIds: Type.Array(Type.Number()),
-  }),
-};
+    parcelIds: Type.Array(Type.Number())
+  })
+}
 
-export type CreateDeliveryBody = Static<typeof CreateDeliverySchema.body>;
+export type CreateDeliveryBody = Static<typeof CreateDeliverySchema.body>

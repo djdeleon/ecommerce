@@ -1,64 +1,64 @@
-import { Coordinates } from "#commons/types.js";
-import { generateSortingCodes } from "#commons/utils/sorting-engine.js";
-import { createStore } from "../stores/service.js";
-import { PrismaClient } from "@prisma/client/extension";
-import { prisma as db } from "#commons/database/prisma.js";
-import { activateTrackingNumber } from "../tracking-numbers/service.js";
-import { FacilityType, ShipmentStatus } from "@prisma/client";
+import { Coordinates } from '#commons/types.js'
+import { PrismaClient } from '@prisma/client/extension'
+import { activateTrackingNumber } from '../tracking-numbers/service.js'
+import { createStore } from '../stores/service.js'
 
 export interface StructuredAddress {
-  region: string;
-  province: string;
-  city: string;
-  barangay: string;
-  full_address: string;
-  coordinates: Coordinates;
+  region: string
+  province: string
+  city: string
+  barangay: string
+  full_address: string
+  coordinates: Coordinates
 }
 
 interface MerchantDetails {
-  name: string;
-  contact_number: string;
-  pickup_address: StructuredAddress;
+  name: string
+  contact_number: string
+  pickup_address: StructuredAddress
 }
 
 export interface CustomerDetails {
-  name: string;
-  contact_number: string;
-  email: string;
-  delivery_address: StructuredAddress;
+  name: string
+  contact_number: string
+  email: string
+  delivery_address: StructuredAddress
 }
 
 export interface ParcelInfo {
-  weight_grams: number;
-  length_cm: number;
-  width_cm: number;
-  height_cm: number;
-  item_description: string;
-  declared_value: number;
+  weight_grams: number
+  length_cm: number
+  width_cm: number
+  height_cm: number
+  item_description: string
+  declared_value: number
 }
 
 export interface OrderInfo {
-  order_id: string;
-  tracking_number: string;
-  service_type: string;
-  payment_method: string;
+  order_id: string
+  tracking_number: string
+  service_type: string
+  payment_method: string
 }
 
 export interface CreateParcelData {
-  apiKey: string;
-  merchant_details: MerchantDetails;
-  customer_details: CustomerDetails;
-  parcel_info: ParcelInfo;
-  order_info: OrderInfo;
+  apiKey: string
+  merchant_details: MerchantDetails
+  customer_details: CustomerDetails
+  parcel_info: ParcelInfo
+  order_info: OrderInfo
 }
 
-export async function createParcel(prisma: PrismaClient, data: CreateParcelData) {
+export async function createParcel(
+  prisma: PrismaClient,
+  data: CreateParcelData
+) {
   const { merchant_details, order_info, parcel_info, customer_details } = data
   const merchantLng = merchant_details.pickup_address.coordinates.longitude
   const merchantLat = merchant_details.pickup_address.coordinates.latitude
   const customerLng = customer_details.delivery_address.coordinates.longitude
   const customerLat = customer_details.delivery_address.coordinates.latitude
-  const randomSuffix = Math.floor(Math.random() * 10000);
+  const randomSuffix = Math.floor(Math.random() * 10000)
 
   // console.dir({
   //   merchantLng,
@@ -66,8 +66,8 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
   // })
 
   // const [closestOriginHub] = await prisma.$queryRaw<any[]>`
-  //   SELECT id, name, parent_id FROM "facilities" 
-  //   ORDER BY location <-> ST_SetSRID(ST_MakePoint(${merchantLng}, ${merchantLat}), 4326) 
+  //   SELECT id, name, parent_id FROM "facilities"
+  //   ORDER BY location <-> ST_SetSRID(ST_MakePoint(${merchantLng}, ${merchantLat}), 4326)
   //   LIMIT 1;
   // `;
 
@@ -79,8 +79,8 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
   // })
 
   // const [closestDestinationHub] = await prisma.$queryRaw<any[]>`
-  //   SELECT id, name, parent_id FROM "facilities" 
-  //   ORDER BY location <-> ST_SetSRID(ST_MakePoint(${customerLng}, ${customerLat}), 4326) 
+  //   SELECT id, name, parent_id FROM "facilities"
+  //   ORDER BY location <-> ST_SetSRID(ST_MakePoint(${customerLng}, ${customerLat}), 4326)
   //   LIMIT 1;
   // `;
 
@@ -88,7 +88,7 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
 
   /**
    * I think I now need to handle the Trucks and their assigned routes
-   * 
+   *
    * Now let's make the parcel arrival at the origin local branch a big deal, this way we can simulate the schedule of the 4 wheeler truck to the nearest gateway for the midmile
    */
 
@@ -122,9 +122,11 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
   //   sortingCodeCache
   // })
 
-  const clientId = (await prisma.client.findUniqueOrThrow({
-    where: { apiKey: data.apiKey },
-  })).id
+  const clientId = (
+    await prisma.client.findUniqueOrThrow({
+      where: { apiKey: data.apiKey }
+    })
+  ).id
 
   await activateTrackingNumber(clientId, order_info.tracking_number, prisma)
 
@@ -134,9 +136,9 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
       "zone", 
       ST_SetSRID(ST_MakePoint(${merchantLng}, ${merchantLat}), 4326)
     );
-  `;
+  `
   if (!matchingSellerSector) {
-      throw new Error(`No Near Sector Facility`);
+    throw new Error(`No Near Sector Facility`)
   }
 
   console.log(matchingSellerSector.id)
@@ -157,8 +159,7 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
       "zone", 
       ST_SetSRID(ST_MakePoint(${customerLng}, ${customerLat}), 4326)
     );
-  `;
-
+  `
 
   console.log(matchingBuyerSector.id)
 
@@ -173,7 +174,7 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
   console.log(matchingBuyerSectorData)
 
   const sortingCode = matchingBuyerSectorData.code
-  console.log({sortingCode})
+  console.log({ sortingCode })
 
   const sortingCodeSegments = sortingCode.split('-')
   const regKey = sortingCode.substring(0, 3)
@@ -198,7 +199,6 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
   // console.log(sellerSectorKey)
   // console.log(matchingSellerSectorData.code)
 
-
   // const megaGateway = await prisma.megaGateway.findFirstOrThrow({
   //   where: { coverageCode: regKey }
   // })
@@ -214,10 +214,13 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
   console.log(matchingSellerSectorData.localBranch)
   console.log(matchingBuyerSectorData.localBranch)
 
-  let routingPipelineCache = '';
+  let routingPipelineCache = ''
 
   // If IntraSector the Local Branch facility can easily handle the delivery.
-  if (matchingSellerSectorData.localBranchId === matchingBuyerSectorData.localBranchId) {
+  if (
+    matchingSellerSectorData.localBranchId ===
+    matchingBuyerSectorData.localBranchId
+  ) {
     console.log('Intra-Sector Booking')
     routingPipelineCache = `${matchingSellerSectorData.localBranch.name} -> ${sectorKey}`
   }
@@ -237,13 +240,15 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
     console.log('here')
     console.log(matchingSellerSectorData) // code: 'R01-PAN-SNC-01' // org
     console.log(matchingBuyerSectorData) // code: 'R01-PAN-MLQ-01' // des
-    const [sellerLocalBranchNearestFacility] = await prisma.networkLeg.findMany({
-      where: { sourceFacilityId: matchingSellerSectorData.localBranchId },
-      orderBy: {
-        baseTransitDuration: 'asc'
-      },
-      take: 1,
-    })
+    const [sellerLocalBranchNearestFacility] = await prisma.networkLeg.findMany(
+      {
+        where: { sourceFacilityId: matchingSellerSectorData.localBranchId },
+        orderBy: {
+          baseTransitDuration: 'asc'
+        },
+        take: 1
+      }
+    )
     // this returns the nearest facility for Seller Local Branch (MLQ) nearest Local Branch for the Buyer.
     // we do this so the parcel doesn't have to be sorted in the farther facilities.
     // this is where we can calculate the shipping estimation.
@@ -254,22 +259,20 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
     // lets say a rider goes there for twice a day.
     // - actually not a rider, let's do 4-wheeler vehicle, a car to collect parcels.
     // - the last freight should arrive 1 hour before the cutoff.
-    // - - we have to take into account the parcel preparation for the vehicle, the freight, the offloading, 
+    // - - we have to take into account the parcel preparation for the vehicle, the freight, the offloading,
     // - - - also every when a facility runs the sortation?
-    console.log({sellerLocalBranchNearestFacility})
+    console.log({ sellerLocalBranchNearestFacility })
 
     const nearestFacility = await prisma.facility.findFirstOrThrow({
       where: { id: sellerLocalBranchNearestFacility.destinationFacilityId }
-    });
-    
-    routingPipelineCache = `${matchingSellerSectorData.localBranch.name} -> ${nearestFacility.name} -> ${matchingBuyerSectorData.localBranch.name} -> ${sectorKey}`
-  }
+    })
 
-  else {
+    routingPipelineCache = `${matchingSellerSectorData.localBranch.name} -> ${nearestFacility.name} -> ${matchingBuyerSectorData.localBranch.name} -> ${sectorKey}`
+  } else {
     routingPipelineCache = `${megaGateway.name} -> ${distributionCenter.name} -> ${matchingBuyerSectorData.localBranch.name}`
   }
 
-  console.log({routingPipelineCache})
+  console.log({ routingPipelineCache })
 
   // const { province, city, barangay } = customer_details.delivery_address;
   // const { sortingCodeCache, routingPipelineCache } = generateSortingCodes(province, city, barangay)
@@ -282,14 +285,16 @@ export async function createParcel(prisma: PrismaClient, data: CreateParcelData)
     address: merchant_details.pickup_address.full_address,
     coordinates: {
       longitude: merchantLng,
-      latitude: merchantLat,
+      latitude: merchantLat
     }
   })
 
   console.log(store)
 
-  const volumetricWeight = (parcel_info.length_cm * parcel_info.height_cm * parcel_info.width_cm) / 1000000
-  console.log({volumetricWeight})
+  const volumetricWeight =
+    (parcel_info.length_cm * parcel_info.height_cm * parcel_info.width_cm) /
+    1000000
+  console.log({ volumetricWeight })
 
   const [parcel] = await prisma.$queryRaw<any[]>`
     INSERT INTO "parcels" (

@@ -1,7 +1,10 @@
 import crypto from 'crypto'
 
 const ALGORITHM = 'aes-256-gcm'
-const ENCRYPTION_KEY = Buffer.from(process.env.MASTER_ENCRYPTION_KEY || '', 'hex')
+const ENCRYPTION_KEY = Buffer.from(
+  process.env.MASTER_ENCRYPTION_KEY || '',
+  'hex'
+)
 const IV_LENGTH = 12
 
 export function encryptSecret(plainText: string): string {
@@ -33,11 +36,11 @@ export function decryptSecret(encryptedData: string): string {
 }
 
 // Formula: Base64(MD5(Body + Secret))
-export function calculateDigest(rawBody: string, plainTextSecret: string): string {
+export function calculateDigest(
+  rawBody: string,
+  plainTextSecret: string
+): string {
   const inputString = rawBody + plainTextSecret
 
-  return crypto
-    .createHash('md5')
-    .update(inputString, 'utf8')
-    .digest('base64')
+  return crypto.createHash('md5').update(inputString, 'utf8').digest('base64')
 }

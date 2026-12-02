@@ -1,20 +1,20 @@
-import { FastifyInstance } from "fastify";
-import { createFacility } from "./facility.factory.js";
-import { createSector as createSectorService } from "../../src/modules/sectors/service.js";
+import { FastifyInstance } from 'fastify'
+import { createFacility } from './facility.factory.js'
+import { storeSector } from '#modules/sectors/service.js'
+import { type CreateSectorBody } from '#modules/sectors/schema.js'
 
-export async function createSector(fastify: FastifyInstance, overrides: any = {}) {
-  const randomSuffix = Math.floor(Math.random() * 100);
+export async function createSector(
+  fastify: FastifyInstance,
+  overrides: Partial<CreateSectorBody> = {}
+) {
+  const randomSuffix = Math.floor(Math.random() * 100)
 
-  let localBranchId = overrides.localBranchId;
-  if (!localBranchId) {
-    const facility = await createFacility(fastify);
-    localBranchId = facility.id;
-  }
+  const facilityId = overrides.facilityId ?? (await createFacility(fastify)).id
 
-  const code = overrides.code ?? `R03-BUL-SJD-${randomSuffix.toString()}`;
+  const code = overrides.code ?? `R03-BUL-SJD-${randomSuffix}`
 
   const zone = overrides.zone ?? {
-    type: "Polygon",
+    type: 'Polygon',
     coordinates: [
       [
         [120.98, 14.75],
@@ -24,11 +24,11 @@ export async function createSector(fastify: FastifyInstance, overrides: any = {}
         [120.98, 14.75]
       ]
     ]
-  };
+  }
 
-  return await createSectorService(fastify, {
+  return await storeSector(fastify, {
     code,
-    localBranchId,
+    facilityId,
     zone,
     barangayIds: overrides.barangayIds
   })

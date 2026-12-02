@@ -1,6 +1,11 @@
-import { FastifyInstance } from "fastify"
-import { GetUsersQuery, LoginBody, RegisterBody, UpdateUserBody } from "./schemas.js";
-import { UserRole } from "@prisma/client";
+import { FastifyInstance } from 'fastify'
+import {
+  GetUsersQuery,
+  LoginBody,
+  RegisterBody,
+  UpdateUserBody
+} from './schemas.js'
+import { UserRole } from '@prisma/client'
 
 export async function storeUser(fastify: FastifyInstance, data: RegisterBody) {
   const existingUser = await fastify.prisma.user.findUnique({
@@ -30,7 +35,10 @@ export async function storeUser(fastify: FastifyInstance, data: RegisterBody) {
   return { user, token }
 }
 
-export async function registerUser(fastify: FastifyInstance, data: RegisterBody) {
+export async function registerUser(
+  fastify: FastifyInstance,
+  data: RegisterBody
+) {
   const { user: raw, token } = await storeUser(fastify, data)
 
   const { password: _, ...user } = raw
@@ -47,7 +55,10 @@ export async function loginUser(fastify: FastifyInstance, data: LoginBody) {
     throw new Error('InvalidCredentials')
   }
 
-  const isValid = await fastify.bcrypt.compare(data.password, userRecord.password)
+  const isValid = await fastify.bcrypt.compare(
+    data.password,
+    userRecord.password
+  )
 
   if (!isValid) {
     throw new Error('InvalidCredentials')
@@ -60,7 +71,10 @@ export async function loginUser(fastify: FastifyInstance, data: LoginBody) {
   return { user, token }
 }
 
-export async function listUsers(fastify: FastifyInstance, query: GetUsersQuery) {
+export async function listUsers(
+  fastify: FastifyInstance,
+  query: GetUsersQuery
+) {
   const where: any = {}
 
   if (query.role) {
@@ -75,7 +89,7 @@ export async function listUsers(fastify: FastifyInstance, query: GetUsersQuery) 
     where.OR = [
       { firstName: { contains: query.search, mode: 'insensitive' } },
       { lastName: { contains: query.search, mode: 'insensitive' } },
-      { email: { contains: query.search, mode: 'insensitive' } },
+      { email: { contains: query.search, mode: 'insensitive' } }
     ]
   }
 
@@ -83,9 +97,9 @@ export async function listUsers(fastify: FastifyInstance, query: GetUsersQuery) 
     where,
     include: {
       assignedFacility: true,
-      courier: true,
+      courier: true
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: 'desc' }
   })
 }
 
@@ -94,8 +108,8 @@ export async function getUserById(fastify: FastifyInstance, id: number) {
     where: { id },
     include: {
       assignedFacility: true,
-      courier: true,
-    },
+      courier: true
+    }
   })
 
   if (!user) {
@@ -106,8 +120,8 @@ export async function getUserById(fastify: FastifyInstance, id: number) {
 }
 
 export async function updateUser(
-  fastify: FastifyInstance, 
-  id: number, 
+  fastify: FastifyInstance,
+  id: number,
   data: UpdateUserBody
 ) {
   await getUserById(fastify, id)
@@ -117,8 +131,8 @@ export async function updateUser(
     data,
     include: {
       assignedFacility: true,
-      courier: true,
-    },
+      courier: true
+    }
   })
 }
 
@@ -127,6 +141,6 @@ export async function deleteUser(fastify: FastifyInstance, id: number) {
   await getUserById(fastify, id)
 
   return await fastify.prisma.user.delete({
-    where: { id },
+    where: { id }
   })
 }

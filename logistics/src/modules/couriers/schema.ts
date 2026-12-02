@@ -1,16 +1,16 @@
-import { CourierStatus } from "@prisma/client";
-import { Type, Static } from "@sinclair/typebox";
+import { CourierStatus } from '@prisma/client'
+import { Type, Static } from '@sinclair/typebox'
 
 export const StoreSchema = {
   body: Type.Object({
     email: Type.String({
-      format: "email",
-      description: "The unique registration email address",
-      examples: ["courier.john@example.com"]
+      format: 'email',
+      description: 'The unique registration email address',
+      examples: ['courier.john@example.com']
     }),
     password: Type.String({
       minLength: 6,
-      description: "Secure plaintext password (min 8 characters)"
+      description: 'Secure plaintext password (min 8 characters)'
     }),
     firstName: Type.String({
       minLength: 2,
@@ -23,20 +23,20 @@ export const StoreSchema = {
       description: "Courier's last name"
     }),
     phoneNumber: Type.String({
-      pattern: "^(09|\\+639)\\d{9}$",
-      description: "Valid mobile phone number (e.g., 09123456789)",
-      examples: ["09123456789"]
+      pattern: '^(09|\\+639)\\d{9}$',
+      description: 'Valid mobile phone number (e.g., 09123456789)',
+      examples: ['09123456789']
     }),
     vehicleType: Type.String({
-      description: "Type of vehicle used for deliveries",
-      examples: ["Motorcycle", "Van", "Bicycle", "Car"]
+      description: 'Type of vehicle used for deliveries',
+      examples: ['Motorcycle', 'Van', 'Bicycle', 'Car']
     }),
     assignedFacilityId: Type.Integer({
       minimum: 1,
-      description: "ID of the facility the courier is assigned to",
+      description: 'ID of the facility the courier is assigned to',
       examples: [1]
     }),
-    status: Type.Enum(CourierStatus),
+    status: Type.Enum(CourierStatus)
   }),
   response: {
     201: Type.Object({
@@ -57,15 +57,15 @@ export const StoreSchema = {
             email: Type.String(),
             role: Type.String(),
             createdAt: Type.String(),
-            updatedAt: Type.String(),
-          }),
+            updatedAt: Type.String()
+          })
         }),
         token: Type.String()
       })
     }),
     401: Type.Object({
       error: Type.String()
-    }),
+    })
   }
 }
 

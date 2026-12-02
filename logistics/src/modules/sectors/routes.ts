@@ -1,83 +1,46 @@
-import { FastifyInstance } from "fastify";
+import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
+import { userAuth } from '#commons/middlewares/user-auth.js'
+import { sectors } from './paths.js'
 import {
-  CreateSectorBody,
   CreateSectorSchema,
-  DeleteSectorParams,
   DeleteSectorSchema,
-  GetSectorParams,
-  GetSectorParamsSchema,
-  UpdateSectorBody,
-  UpdateSectorParams,
-  UpdateSectorSchema,
-} from "./schema.js";
-import { createSector, deleteSector, getSectorById, getSectors, updateSector } from "./service.js";
-import { sectors } from "./paths.js";
-import { userAuth } from "#commons/middlewares/user-auth.js";
-import parseId from "#commons/utils/id-parser.js";
+  ShowSectorSchema,
+  UpdateSectorSchema
+} from './schema.js'
+import {
+  storeSectorHandler,
+  deleteSectorHandler,
+  indexSectorHandler,
+  showSectorHandler,
+  updateSectorHandler
+} from './controller.js'
 
-export default async function routes(fastify: FastifyInstance) {
-  fastify.get(sectors.index, { preHandler: [userAuth] },
-    async (req, rep) => {
-      const data = await getSectors(fastify)
+const routes: FastifyPluginAsyncTypebox = async (fastify) => {
+  fastify.get(sectors.index, { preHandler: [userAuth] }, indexSectorHandler)
 
-      return rep.code(200).send({
-        message: 'Sectors retrieved successfully.',
-        data,
-      })
-    }
-  )
-
-  fastify.post<{ Body: CreateSectorBody }>(
+  fastify.post(
     sectors.store,
     { schema: CreateSectorSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const data = await createSector(fastify, req.body)
-
-      return rep.code(201).send({
-        message: 'Sector created successfully.',
-        data,
-      })
-    }
+    storeSectorHandler
   )
 
-  fastify.get<{ Params: GetSectorParams }>(
+  fastify.get(
     sectors.show.url,
-    { schema: GetSectorParamsSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const id = parseId(req.params.id);
-      const data = await getSectorById(fastify, id)
-
-      return rep.code(200).send({
-        message: 'Sector retrieved successfully.',
-        data,
-      })
-    }
+    { schema: ShowSectorSchema, preHandler: [userAuth] },
+    showSectorHandler
   )
 
-  fastify.put<{ Body: UpdateSectorBody; Params: UpdateSectorParams }>(
+  fastify.put(
     sectors.update.url,
     { schema: UpdateSectorSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const id = parseId(req.params.id)
-      const data = await updateSector(fastify, id, req.body)
-
-      return rep.code(200).send({
-        message: 'Sector updated successfully.',
-        data,
-      })
-    }
+    updateSectorHandler
   )
 
-  fastify.delete<{ Params: DeleteSectorParams }>(
+  fastify.delete(
     sectors.delete.url,
     { schema: DeleteSectorSchema, preHandler: [userAuth] },
-    async (req, rep) => {
-      const id = parseId(req.params.id)
-      await deleteSector(fastify, id)
-
-      return rep.code(200).send({
-        message: 'Sector deleted successfully.',
-      })
-    }
+    deleteSectorHandler
   )
 }
+
+export default routes

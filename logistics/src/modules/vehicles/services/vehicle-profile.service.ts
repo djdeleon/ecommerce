@@ -1,54 +1,42 @@
-import { VehicleType } from "@prisma/client";
-import { FastifyInstance } from "fastify";
-import { CreateVehicleProfile, UpdateVehicleBody } from "../schemas/vehicle-profile.schema.js";
-import parseId from "#commons/utils/id-parser.js";
+import { FastifyInstance } from 'fastify'
+import {
+  StoreVehicleProfileBody,
+  UpdateVehicleProfileBody
+} from '../schemas/vehicle-profile.schema.js'
 
-export async function getVehicleProfiles(fastify: FastifyInstance) {
+export async function indexVehicleProfile(fastify: FastifyInstance) {
   return await fastify.prisma.vehicleProfile.findMany({
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: 'desc' }
   })
 }
 
-export async function getVehicleProfileById(fastify: FastifyInstance, idParam: string) {
-  const id = parseId(idParam)
-
+export async function showVehicleProfile(fastify: FastifyInstance, id: number) {
   return await fastify.prisma.vehicleProfile.findUniqueOrThrow({
-    where: { id },
+    where: { id }
   })
 }
 
-export async function createVehicleProfile(fastify: FastifyInstance, data: CreateVehicleProfile) {
-  return await fastify.prisma.vehicleProfile.create({
-    data: {
-      ...data,
-      type: data.type as unknown as VehicleType,
-    },
-  })
+export async function storeVehicleProfile(
+  fastify: FastifyInstance,
+  data: StoreVehicleProfileBody
+) {
+  return await fastify.prisma.vehicleProfile.create({ data })
 }
 
 export async function updateVehicleProfile(
   fastify: FastifyInstance,
-  idParam: string,
-  data: UpdateVehicleBody
+  id: number,
+  data: UpdateVehicleProfileBody
 ) {
-  const id = parseId(idParam)
-
   return await fastify.prisma.vehicleProfile.update({
     where: { id },
-    data: {
-      ...data,
-      ...(data.type && { type: data.type as unknown as VehicleType }),
-    },
+    data
   })
 }
 
 export async function deleteVehicleProfile(
   fastify: FastifyInstance,
-  idParam: string
+  id: number
 ) {
-  const id = parseId(idParam)
-
-  return await fastify.prisma.vehicleProfile.delete({
-    where: { id },
-  })
+  return await fastify.prisma.vehicleProfile.delete({ where: { id } })
 }

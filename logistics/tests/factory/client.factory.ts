@@ -1,6 +1,6 @@
-import { encryptSecret } from "#commons/utils/crypto.js";
-import crypto from "crypto"
-import { FastifyInstance } from "fastify";
+import { encryptSecret } from '#commons/utils/crypto.js'
+import crypto from 'crypto'
+import { FastifyInstance } from 'fastify'
 
 export async function createClient(fastify: FastifyInstance, overrides = {}) {
   const randomSuffix = Math.floor(Math.random() * 10000)

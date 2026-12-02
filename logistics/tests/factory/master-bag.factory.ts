@@ -1,52 +1,41 @@
-import { MasterBagStatus } from "@prisma/client";
-import { FastifyInstance } from "fastify";
-import { generateMasterBagCode } from "../../src/modules/fulfillment-sortation/services/master-bag.service.js";
-import { createFacility } from "./facility.factory.js";
-import { createFleetTransport } from "./fleet-transport.factory.js";
-import { createSortingBatch } from "./sorting-batch.factory.js";
+import { MasterBagStatus, type Prisma } from '@prisma/client'
+import { FastifyInstance } from 'fastify'
+import { generateMasterBagCode } from '#modules/fulfillment-sortation/services/master-bag.service.js'
+import { createFacility } from './facility.factory.js'
+import { createFleetTransport } from './fleet-transport.factory.js'
+import { createSortingBatch } from './sorting-batch.factory.js'
 
 export async function createMasterBag(
   fastify: FastifyInstance,
-  overrides?: Record<string, any>
+  overrides: Partial<Prisma.MasterBagUncheckedCreateInput> = {}
 ) {
-  let currentFacilityId = overrides?.currentFacilityId;
-  if (!currentFacilityId) {
-    const facility = await createFacility(fastify);
-    currentFacilityId = facility.id;
-  }
+  const currentFacilityId =
+    overrides.currentFacilityId ?? (await createFacility(fastify)).id
 
-  let nextFacilityId = overrides?.nextFacilityId;
-  if (!nextFacilityId) {
-    const facility = await createFacility(fastify);
-    nextFacilityId = facility.id;
-  }
+  const nextFacilityId =
+    overrides.nextFacilityId ?? (await createFacility(fastify)).id
 
-  let sortingBatchId = overrides?.sortingBatchId;
-  if (!sortingBatchId) {
-    const batch = await createSortingBatch(fastify, { facilityId: currentFacilityId });
-    sortingBatchId = batch.id;
-  }
+  const sortingBatchId =
+    overrides.sortingBatchId ??
+    (await createSortingBatch(fastify, { facilityId: currentFacilityId })).id
 
-  let courierScheduleId = overrides?.courierScheduleId;
-  if (!courierScheduleId) {
-    const schedule = await createFleetTransport(fastify);
-    courierScheduleId = schedule.id;
-  }
+  const fleetTransportId =
+    overrides.fleetTransportId ?? (await createFleetTransport(fastify)).id
 
-  const bagCode = await generateMasterBagCode(fastify, currentFacilityId);
+  const bagCode = await generateMasterBagCode(fastify, currentFacilityId)
 
   return await fastify.prisma.masterBag.create({
     data: {
       code: bagCode,
-      sortingBatchId,
-      courierScheduleId,
-      currentFacilityId,
-      nextFacilityId,
       totalWeight: 2000,
       totalCbm: 0.02,
       totalParcels: 5,
       status: MasterBagStatus.Open,
       ...overrides,
-    },
-  });
+      sortingBatchId,
+      fleetTransportId,
+      currentFacilityId,
+      nextFacilityId
+    }
+  })
 }

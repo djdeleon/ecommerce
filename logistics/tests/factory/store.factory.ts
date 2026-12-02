@@ -1,4 +1,4 @@
-import { FastifyInstance } from "fastify"
+import { FastifyInstance } from 'fastify'
 
 export async function createStore(overrides = {}) {
   const app = (globalThis as any).app as FastifyInstance
@@ -8,9 +8,9 @@ export async function createStore(overrides = {}) {
 
   const store = await app.prisma.store.create({
     data: {
-      name: "Store Factory",
-      contactNumber: "09225356435",
-      address: "Bulacan 123 Main St.",
+      name: 'Store Factory',
+      contactNumber: '09225356435',
+      address: 'Bulacan 123 Main St.',
       ...overrides
     }
   })

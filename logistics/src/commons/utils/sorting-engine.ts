@@ -1,14 +1,18 @@
-import { ROUTING_MATRIX } from "./routing-matrix.js";
+import { ROUTING_MATRIX } from './routing-matrix.js'
 
 interface SortingOutput {
-  sortingCodeCache: string;
-  routingPipelineCache: string;
+  sortingCodeCache: string
+  routingPipelineCache: string
 }
 
-export function generateSortingCodes(province: string, city: string, barangay: string): SortingOutput {
-  const provKey = province.trim();
-  const cityKey = city.trim();
-  const bgyKey = barangay.trim();
+export function generateSortingCodes(
+  province: string,
+  city: string,
+  barangay: string
+): SortingOutput {
+  const provKey = province.trim()
+  const cityKey = city.trim()
+  const bgyKey = barangay.trim()
 
   console.log({ provKey, cityKey, bgyKey })
 
@@ -24,16 +28,18 @@ export function generateSortingCodes(province: string, city: string, barangay: s
     }
   }
 
-  const cityFallback = Object.values(ROUTING_MATRIX[provKey]?.[cityKey] || {})[0]
+  const cityFallback = Object.values(
+    ROUTING_MATRIX[provKey]?.[cityKey] || {}
+  )[0]
   if (cityFallback) {
     return {
       sortingCodeCache: `${cityFallback.hubCode}-${cityFallback.branchCode}-GEN`,
       routingPipelineCache: `${cityFallback.hubCode} -> ${cityFallback.branchCode} -> MANUAL_SORT`
-    };
+    }
   }
 
   return {
-    sortingCodeCache: "GBL-GATEWAY-UNMAPPED",
-    routingPipelineCache: "CENTRAL_GATEWAY -> MANUAL_TRIAGE"
-  };
+    sortingCodeCache: 'GBL-GATEWAY-UNMAPPED',
+    routingPipelineCache: 'CENTRAL_GATEWAY -> MANUAL_TRIAGE'
+  }
 }

@@ -1,66 +1,104 @@
-import { Type, Static } from "@sinclair/typebox";
+import { Type, type Static } from 'typebox'
 
-// GeoJSON LineString schema helper for route geometry
+// ============================================================================
+// Shared Domain Primitives & Value Objects
+// ============================================================================
+const PositiveIntId = Type.Integer({ minimum: 1 })
+
+/** GeoJSON coordinate pair: [longitude, latitude] */
+export const GeoJsonCoordinateSchema = Type.Tuple([
+  Type.Number({ minimum: -180, maximum: 180 }),
+  Type.Number({ minimum: -90, maximum: 90 })
+])
+
+/** GeoJSON LineString geometry (requires at least 2 points for a valid leg) */
 export const GeoJsonLineStringSchema = Type.Object({
-  type: Type.Literal("LineString"),
-  coordinates: Type.Array(Type.Array(Type.Number())), // [[lng, lat], [lng, lat], ...]
+  type: Type.Literal('LineString'),
+  coordinates: Type.Array(GeoJsonCoordinateSchema, { minItems: 2 })
 })
 
-export const TransitModeEnum = Type.Union([
+export const TransitModeSchema = Type.Union([
   Type.Literal('LandShuttle'),
   Type.Literal('HighwayLinehaul'),
   Type.Literal('MaritimeRoro'),
-  Type.Literal('AirFreight'),
+  Type.Literal('AirFreight')
 ])
 
+// ============================================================================
+// Core Entity Schema
+// ============================================================================
 export const NetworkLegSchema = Type.Object({
-  id: Type.Integer({ minimum: 1 }),
-  sourceFacilityId: Type.Integer({ minimum: 1 }),
-  destinationFacilityId: Type.Integer({ minimum: 1 }),
+  id: PositiveIntId,
+  sourceFacilityId: PositiveIntId,
+  destinationFacilityId: PositiveIntId,
   laneCode: Type.String({ minLength: 2, maxLength: 20 }),
   route: GeoJsonLineStringSchema,
   distanceMtr: Type.Integer({ minimum: 1 }),
   vehicleProfile: Type.String({ minLength: 1, maxLength: 50 }),
-  baseTransitDuration: Type.Integer({ minimum: 1 }), // in seconds
-  mode: TransitModeEnum,
-  cutOffTime: Type.String({ description: "Time format like HH:mm:ss" }),
+  baseTransitDuration: Type.Integer({
+    minimum: 1,
+    description: 'Duration in seconds'
+  }),
+  mode: TransitModeSchema,
+  cutOffTime: Type.String({
+    pattern: '^([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d$',
+    description: '24-hour time format (HH:mm:ss)'
+  }),
   createdAt: Type.String({ format: 'date-time' }),
-  updatedAt: Type.String({ format: 'date-time' }),
+  updatedAt: Type.String({ format: 'date-time' })
 })
 
+// ============================================================================
+// Action-Specific Request Schemas (Action + Module + Body / Params / Schema)
+// ============================================================================
+// --- Create ---
 export const CreateNetworkLegBodySchema = Type.Omit(NetworkLegSchema, [
   'id',
   'createdAt',
-  'updatedAt',
+  'updatedAt'
 ])
-
-export const UpdateNetworkLegBodySchema = Type.Partial(CreateNetworkLegBodySchema)
-
 export const CreateNetworkLegSchema = {
-  body: CreateNetworkLegBodySchema,
+  body: CreateNetworkLegBodySchema
 }
 
-export const GetNetworkLegSchema = {
-  params: Type.Object({
-    id: Type.String(),
-  }),
+// --- Show ---
+export const ShowNetworkLegParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const ShowNetworkLegSchema = {
+  params: ShowNetworkLegParamsSchema
 }
 
+// --- Update ---
+export const UpdateNetworkLegParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const UpdateNetworkLegBodySchema = Type.Partial(
+  CreateNetworkLegBodySchema,
+  {
+    minProperties: 1 // Reject empty `{}` payloads on update
+  }
+)
 export const UpdateNetworkLegSchema = {
-  body: UpdateNetworkLegBodySchema,
-  params: Type.Object({
-    id: Type.String(),
-  }),
+  params: UpdateNetworkLegParamsSchema,
+  body: UpdateNetworkLegBodySchema
 }
 
+// --- Delete ---
+export const DeleteNetworkLegParamsSchema = Type.Object({
+  id: PositiveIntId
+})
 export const DeleteNetworkLegSchema = {
-  params: Type.Object({
-    id: Type.String(),
-  }),
+  params: DeleteNetworkLegParamsSchema
 }
 
+// ============================================================================
+// Inferred Static Types (1-to-1 with Handlers & Services)
+// ============================================================================
+export type NetworkLeg = Static<typeof NetworkLegSchema>
+export type TransitMode = Static<typeof TransitModeSchema>
 export type CreateNetworkLegBody = Static<typeof CreateNetworkLegBodySchema>
-export type GetNetworkLegParams = Static<typeof GetNetworkLegSchema.params>
-export type UpdateNetworkLegBody = Static<typeof UpdateNetworkLegSchema.body>
-export type UpdateNetworkLegParams = Static<typeof UpdateNetworkLegSchema.params>
-export type DeleteNetworkLegParams = Static<typeof DeleteNetworkLegSchema.params>
+export type ShowNetworkLegParams = Static<typeof ShowNetworkLegParamsSchema>
+export type UpdateNetworkLegParams = Static<typeof UpdateNetworkLegParamsSchema>
+export type UpdateNetworkLegBody = Static<typeof UpdateNetworkLegBodySchema>
+export type DeleteNetworkLegParams = Static<typeof DeleteNetworkLegParamsSchema>
