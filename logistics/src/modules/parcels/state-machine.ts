@@ -4,6 +4,16 @@ import { ParcelStatus } from '@prisma/client'
  * Define allowed state transitions map for Parcel Status Lifecycle (Happy Path & Exceptions)
  */
 /**
+ * How to find the Routes for the Sender and Receiver Coordinates
+ * - From Sender LocalBranch, do the Vertical Search up to its Parent Node.
+ * - From Receiver LocalBranch, do the same Vertical Search
+ * - If both is under the same Parent Node, the route is traced.
+ * - If not then do the Horizontal Search (Parent to its connected Parent Nodes)
+ * - - The horizontal search query will happen on the Network Leg
+ * - I think we can add another column in the Facility Table called Root Node.
+ * - - So it is going to have Parent Node (parent_id) and Root Node (root_node)
+ */
+/**
  * Routing Type
  * - I think we can do this statically.
  * - For example, to determine if the TransitMode is RoRo, we can add key_area field on the Facility Table
@@ -18,6 +28,35 @@ import { ParcelStatus } from '@prisma/client'
  * - - - - Button "Connect Facility"
  * - - - - - OSRM is triggered, if the JSON Response contains of "mode": "ferry", this is stored in a column in Network Leg
  * - - - - - - The Column name is segment_metadata so we can store something like this
+ *
+ * - we can add macro_group in the Facility Table
+ * - North Luzon, South Luzon, Western Visayas, Central Visayas, Eastern Visayas, Northern Mindanao, Southern Mindanao
+ * - - Then we can have Transition Routing Type similar to Transition State
+ * NorthLuzon
+ * - [NorthLuzon]: [NorthLuzon, SouthLuzon] = LandShuttle
+ *
+ * WesternVisayas
+ * - [WesternVisayas]: [WesternVisayas] = LandShuttle
+ * - [WesternVisayas]: [CentralVisayas, EasternVisayas, SouthernLuzon, CentralLuzon, NorthernLuzon, Northern Mindanao, Southern Mindanao] = RoRo
+ * - [WesternVisayas]: [Japan] = AirFreight
+ *
+ * CentralVisayas
+ * - [CentralVisayas]: [CentralVisayas] = LandShuttle
+ * - [CentralVisayas]: [WesternVisayas, EasternVisayas, SouthernLuzon, CentralLuzon, NorthernLuzon, Northern Mindanao, Southern Mindanao] = RoRo
+ * - [CentralVisayas]: [Japan] = AirFreight
+ *
+ * EasternVisayas
+ * - [EasternVisayas]: [EasternVisayas] = LandShuttle
+ * - [EasternVisayas]: [WesternVisayas, CentralVisayas, SouthernLuzon, CentralLuzon, NorthernLuzon, Northern Mindanao, Southern Mindanao] = RoRo
+ * - [EasternVisayas]: [Japan] = AirFreight
+ *
+ * Palawan (Special Case)
+ * - [Palawan]: [Palawan] = LandShuttle
+ * - [Palawan]: [Mindoro, Marinduque, Northern Mindanao, Southern Mindanao] = Roro
+ *
+ * Mindoro (Special Case)
+ *
+ * Marinduque (Special Case)
  */
 /**
  * What if we plan a PARCEL_TRANSITION_MATRIX based on its cases? So this way it is organized and we know what to expect making the parcel status deterministic

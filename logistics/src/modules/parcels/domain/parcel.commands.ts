@@ -1,4 +1,4 @@
-import { HandoffType, ShippingServiceType } from '@prisma/client'
+import { HandoffType, ParcelStatus, ShippingServiceType } from '@prisma/client'
 
 export type ParcelActor =
   | { role: 'Admin'; userId: number }
@@ -13,6 +13,7 @@ export type CreateParcelCommand = ParcelSenderRef & {
   lengthCm: number
   widthCm: number
   heightCm: number
+  status: ParcelStatus
   declaredValue: number
   shippingServiceType: ShippingServiceType
   recipientName: string

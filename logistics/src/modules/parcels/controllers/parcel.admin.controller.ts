@@ -1,6 +1,11 @@
 import { FastifyReply, FastifyRequest } from 'fastify'
 import { CreateAdminParcelBody } from '../dto/parcel.admin.dto.js'
-import { HandoffType, ShippingServiceType, UserRole } from '@prisma/client'
+import {
+  HandoffType,
+  ParcelStatus,
+  ShippingServiceType,
+  UserRole
+} from '@prisma/client'
 import { createParcel } from '../domain/parcel.service.js'
 
 export async function createAdminParcelController(
@@ -18,6 +23,12 @@ export async function createAdminParcelController(
     body.handoffType === HandoffType.SenderDropoff
       ? HandoffType.SenderDropoff
       : HandoffType.CourierPickup
+
+  const isDropoff = body.handoffType === HandoffType.SenderDropoff
+
+  const initialStatus = isDropoff
+    ? ParcelStatus.ArrivedAtOriginHub
+    : ParcelStatus.PendingPickup
 
   const shippingServiceType =
     body.shippingServiceType === 'E'
@@ -38,6 +49,7 @@ export async function createAdminParcelController(
     recipientBarangayId: body.recipientBarangayId,
     recipientCoordinates: body.recipientCoordinates,
     handoffType,
+    status: initialStatus,
     originFacilityId: body.originFacilityId,
     actor: {
       role: UserRole.Admin,

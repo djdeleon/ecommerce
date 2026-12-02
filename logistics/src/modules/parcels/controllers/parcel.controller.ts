@@ -1,5 +1,10 @@
 import { FastifyReply, FastifyRequest } from 'fastify'
-import { HandoffType, ShippingServiceType, UserRole } from '@prisma/client'
+import {
+  HandoffType,
+  ParcelStatus,
+  ShippingServiceType,
+  UserRole
+} from '@prisma/client'
 import { createParcel } from '../domain/parcel.service.js'
 import { CreateParcelBody } from '../dto/parcel.dto.js'
 
@@ -21,6 +26,12 @@ export async function createParcelController(
       ? ShippingServiceType.E
       : ShippingServiceType.R
 
+  const isDropoff = body.handoffType === HandoffType.SenderDropoff
+
+  const initialStatus = isDropoff
+    ? ParcelStatus.ArrivedAtOriginHub
+    : ParcelStatus.ReadyForPickup
+
   const data = await createParcel(req.server, {
     ...senderRef,
     weightGrams: body.weightGrams,
@@ -35,6 +46,7 @@ export async function createParcelController(
     recipientBarangayId: body.recipientBarangayId,
     recipientCoordinates: body.recipientCoordinates,
     handoffType,
+    status: initialStatus,
     originFacilityId: body.originFacilityId,
     actor: {
       role: UserRole.Customer,

@@ -161,7 +161,7 @@ describe('Parcel Domain', () => {
     })
 
     const destS01 = await createSector(app, {
-      code: 'NCR-MTR-MAR-S01',
+      code: 'S01',
       zone: {
         type: 'Polygon',
         coordinates: [
@@ -208,7 +208,7 @@ describe('Parcel Domain', () => {
      * - This means a Service should have 3 Parcel Lifecycle test since we have 3 ways to create a Parcel.
      */
     describe('Facility to Facility Routing Pipeline Service', () => {
-      test.only('Facility to Facility Routing Pipeline Service - [a parcel can be booked by customer (customer online) - Courier Pickup]', async () => {
+      test('Facility to Facility Routing Pipeline Service - [a parcel can be booked by customer (customer online) - Courier Pickup]', async () => {
         /**
          * Parcel Lifecycle (Happy Path)
          * - ArrivedAtOriginHub (MegaGateway) -> Sorting -> Bagged -> DepartedFromOriginHub -> ArrivedAtDestinationHub (LocalBranch) -> OutForDelivery -> Delivered
@@ -285,21 +285,183 @@ describe('Parcel Domain', () => {
     })
   })
 
-  describe('6 Ways to Create Parcels', () => {
-    /**
-     * Customer Platform (sender)
-     * HandoffType [SenderDropoff]
-     * - DroppedAtOriginHub
-     * HandoffType [CourierPickup]
-     * - PendingPickup
-     */
-    test('a parcel can be booked by admin (Customer Platform Walk in) - [Sender Dropoff]', async () => {
+  describe('4 Ways to Create Parcels', () => {
+    test.only('a parcel can be booked by system: Ecommerce Client Vendor (sender) - HandoffType [SenderDropoff]', async () => {
+      const { token } = await createUser(app, UserRole.Customer)
+
+      const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
+        await facilityToFacilityRoutingPipelineSeed()
+
+      const client = await createClient(app, { name: 'Laravel E-Commerce' })
+
+      // Sender (Store) (Origin)
+      const store = await app.prisma.store.create({
+        data: {
+          clientId: client.id,
+          externalFacilityId: 1,
+          name: 'Laravel E-Commerce - Manila',
+          contactNumber: '09171234567',
+          streetAddress: 'Block 5 Lot 12, Muzon',
+          barangayId: origBrgy.id
+        }
+      })
+
+      await app.prisma.$executeRaw`
+        UPDATE "stores"
+        SET location = ST_SetSRID(ST_MakePoint(120.9706452, 14.6235001), 4326)
+        WHERE id = ${store.id}
+      `
+
+      const payload = {
+        storeId: store.id,
+        shippingServiceType: ShippingServiceType.R,
+        weightGrams: 1500,
+        lengthCm: 20,
+        widthCm: 15,
+        heightCm: 10,
+        declaredValue: 500,
+        recipientName: 'Maria Clara',
+        recipientPhone: '09189876543',
+        recipientAddress: '123 Barangka St',
+        recipientBarangayId: destBrgy.id,
+        recipientCoordinates: {
+          lng: 121.0821671,
+          lat: 14.6327704
+        }
+      }
+
+      const response = await app.inject({
+        method: 'POST',
+        url: clientParcels.store,
+        headers: {
+          authorization: `Bearer ${token}`
+        },
+        body: payload
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(201)
+      expect(body.message).toBe('Parcel created successfully.')
+      expect(body.data).toMatchObject({
+        storeId: store.id,
+        customerId: null,
+        handoffType: HandoffType.Undecided,
+        status: ParcelStatus.Booked,
+        originSectorId: origS01.id,
+        destinationSectorId: destS01.id,
+        originFacilityId: origBranch.id,
+        destinationFacilityId: destBranch.id,
+        calculatedCbm: 0.003,
+        recipientName: 'Maria Clara',
+        recipientBarangayId: destBrgy.id,
+        recipientCoordinates: {
+          lng: payload.recipientCoordinates.lng,
+          lat: payload.recipientCoordinates.lat
+        }
+      })
+      expect(body.data.trackingNumber).toBeTruthy()
+
+      const savedParcel = await app.prisma.parcel.findUnique({
+        where: { id: body.data.id },
+        include: { parcelLogs: true }
+      })
+      expect(savedParcel).not.toBeNull()
+      expect(savedParcel?.parcelLogs).toHaveLength(1)
+    })
+
+    test.only('a parcel can be booked by system: Ecommerce Client Vendor (sender) - HandoffType [CourierPickup]', async () => {
+      const { token } = await createUser(app, UserRole.Customer)
+
+      const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
+        await facilityToFacilityRoutingPipelineSeed()
+
+      const client = await createClient(app, { name: 'Laravel E-Commerce' })
+
+      // Sender (Store) (Origin)
+      const store = await app.prisma.store.create({
+        data: {
+          clientId: client.id,
+          externalFacilityId: 1,
+          name: 'Laravel E-Commerce - Manila',
+          contactNumber: '09171234567',
+          streetAddress: 'Block 5 Lot 12, Muzon',
+          barangayId: origBrgy.id
+        }
+      })
+
+      await app.prisma.$executeRaw`
+        UPDATE "stores"
+        SET location = ST_SetSRID(ST_MakePoint(120.9706452, 14.6235001), 4326)
+        WHERE id = ${store.id}
+      `
+
+      const payload = {
+        storeId: store.id,
+        shippingServiceType: ShippingServiceType.R,
+        weightGrams: 1500,
+        lengthCm: 20,
+        widthCm: 15,
+        heightCm: 10,
+        declaredValue: 500,
+        recipientName: 'Maria Clara',
+        recipientPhone: '09189876543',
+        recipientAddress: '123 Barangka St',
+        recipientBarangayId: destBrgy.id,
+        recipientCoordinates: {
+          lng: 121.0821671,
+          lat: 14.6327704
+        }
+      }
+
+      const response = await app.inject({
+        method: 'POST',
+        url: clientParcels.store,
+        headers: {
+          authorization: `Bearer ${token}`
+        },
+        body: payload
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(201)
+      expect(body.message).toBe('Parcel created successfully.')
+      expect(body.data).toMatchObject({
+        storeId: store.id,
+        customerId: null,
+        handoffType: HandoffType.Undecided,
+        status: ParcelStatus.Booked,
+        originSectorId: origS01.id,
+        destinationSectorId: destS01.id,
+        originFacilityId: origBranch.id,
+        destinationFacilityId: destBranch.id,
+        calculatedCbm: 0.003,
+        recipientName: 'Maria Clara',
+        recipientBarangayId: destBrgy.id,
+        recipientCoordinates: {
+          lng: payload.recipientCoordinates.lng,
+          lat: payload.recipientCoordinates.lat
+        }
+      })
+      expect(body.data.trackingNumber).toBeTruthy()
+
+      const savedParcel = await app.prisma.parcel.findUnique({
+        where: { id: body.data.id },
+        include: { parcelLogs: true }
+      })
+      expect(savedParcel).not.toBeNull()
+      expect(savedParcel?.parcelLogs).toHaveLength(1)
+    })
+
+    test.only('a parcel can be booked by admin: Customer Platform (sender) [WalkIn] - HandoffType [SenderDropoff]', async () => {
       const { user, token } = await createUser(app, UserRole.Customer)
 
       const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
         await facilityToFacilityRoutingPipelineSeed()
 
-      // Sender (Existing Customer) (Origin)
+      // This is used for the Admin to be able to select the Customer on the dropdown
+      // Customer fills out a paper form
       const customer = await app.prisma.customer.create({
         data: {
           userId: user.id,
@@ -322,13 +484,6 @@ describe('Parcel Domain', () => {
         recipientPhone: '09189876543',
         recipientAddress: '123 Barangka St',
         recipientBarangayId: destBrgy.id
-
-        // When the sender walks in, the sender doesn't know the coordinate location of course haha.
-        // - but the parcel can still be delivered with only having the barangay and its street address, courier can ask where does the name live.
-        // recipientLocation: {
-        //   longitude: 121.0822063,
-        //   latitude: 14.6327278
-        // }
       }
 
       const response = await app.inject({
@@ -359,7 +514,6 @@ describe('Parcel Domain', () => {
       })
       expect(body.data.trackingNumber).toBeTruthy()
 
-      // Assert Database Side Effects
       const savedParcel = await app.prisma.parcel.findUnique({
         where: { id: body.data.id },
         include: { parcelLogs: true }
@@ -368,7 +522,7 @@ describe('Parcel Domain', () => {
       expect(savedParcel?.parcelLogs).toHaveLength(1)
     })
 
-    test('a parcel can be booked by customer (Customer Platform Online) - [Courier Pickup]', async () => {
+    test.only('a parcel can be booked by customer: Customer Platform (sender) [WalkIn] - HandoffType [CourierPickup]', async () => {
       const { user, token } = await createUser(app, UserRole.Customer)
 
       const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
@@ -409,7 +563,6 @@ describe('Parcel Domain', () => {
       })
 
       const body = response.json()
-      console.log(body)
 
       expect(response.statusCode).toBe(201)
       expect(body.message).toBe('Parcel created successfully.')
@@ -417,7 +570,7 @@ describe('Parcel Domain', () => {
         customerId: customer.id,
         storeId: null,
         handoffType: HandoffType.CourierPickup,
-        status: ParcelStatus.PendingPickup,
+        status: ParcelStatus.ReadyForPickup,
         originSectorId: origS01.id,
         destinationSectorId: destS01.id,
         originFacilityId: origBranch.id,
@@ -425,99 +578,6 @@ describe('Parcel Domain', () => {
         calculatedCbm: 0.003,
         recipientName: 'Maria Clara',
         recipientBarangayId: destBrgy.id
-      })
-      expect(body.data.trackingNumber).toBeTruthy()
-
-      const savedParcel = await app.prisma.parcel.findUnique({
-        where: { id: body.data.id },
-        include: { parcelLogs: true }
-      })
-      expect(savedParcel).not.toBeNull()
-      expect(savedParcel?.parcelLogs).toHaveLength(1)
-    })
-
-    /**
-     * Ecommerce Client Vendor (sender)
-     * HandoffType [SenderDropoff]
-     * - Booked -> DroppedAtOriginHub
-     * HandoffType [CourierPickup]
-     * - Booked -> PendingPickup
-     */
-    test('a parcel can be booked by system (Ecommerce Client Vendor) - [Sender Dropoff]', async () => {})
-
-    test('a parcel can be booked by system (Ecommerce Client Vendor) - [Courier Pickup]', async () => {
-      const { user, token } = await createUser(app, UserRole.Customer)
-
-      const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
-        await facilityToFacilityRoutingPipelineSeed()
-
-      const client = await createClient(app, { name: 'Laravel E-Commerce' })
-
-      // Sender (Store) (Origin)
-      const store = await app.prisma.store.create({
-        data: {
-          clientId: client.id,
-          externalFacilityId: 1,
-          name: 'Laravel E-Commerce - Manila',
-          contactNumber: '09171234567',
-          streetAddress: 'Block 5 Lot 12, Muzon',
-          barangayId: origBrgy.id
-        }
-      })
-
-      await app.prisma.$executeRaw`
-        UPDATE "stores"
-        SET location = ST_SetSRID(ST_MakePoint(120.9706452, 14.6235001), 4326)
-        WHERE id = ${store.id}
-      `
-
-      const payload = {
-        storeId: store.id,
-        handoffType: HandoffType.CourierPickup,
-        shippingServiceType: ShippingServiceType.R,
-        weightGrams: 1500,
-        lengthCm: 20,
-        widthCm: 15,
-        heightCm: 10,
-        declaredValue: 500,
-        recipientName: 'Maria Clara',
-        recipientPhone: '09189876543',
-        recipientAddress: '123 Barangka St',
-        recipientBarangayId: destBrgy.id,
-        recipientCoordinates: {
-          lng: 121.0821671,
-          lat: 14.6327704
-        }
-      }
-
-      const response = await app.inject({
-        method: 'POST',
-        url: clientParcels.store,
-        headers: {
-          authorization: `Bearer ${token}`
-        },
-        body: payload
-      })
-
-      const body = response.json()
-
-      expect(response.statusCode).toBe(201)
-      expect(body.message).toBe('Parcel created successfully.')
-      expect(body.data).toMatchObject({
-        storeId: store.id,
-        handoffType: HandoffType.CourierPickup,
-        status: ParcelStatus.PendingPickup,
-        originSectorId: origS01.id,
-        destinationSectorId: destS01.id,
-        originFacilityId: origBranch.id,
-        destinationFacilityId: destBranch.id,
-        calculatedCbm: 0.003,
-        recipientName: 'Maria Clara',
-        recipientBarangayId: destBrgy.id,
-        recipientCoordinates: {
-          lng: payload.recipientCoordinates.lng,
-          lat: payload.recipientCoordinates.lat
-        }
       })
       expect(body.data.trackingNumber).toBeTruthy()
 

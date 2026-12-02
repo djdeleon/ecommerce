@@ -13,12 +13,7 @@ import {
   CreateFacilityBody,
   UpdateFacilityBody
 } from './schema.js'
-
-export function generateSortingCode(): string {
-  const randomSuffix = Math.floor(Math.random() * 10000)
-
-  return `JTE-${randomSuffix}`
-}
+import { generateSortingCode } from '#commons/utils/sorting-code.js'
 
 export async function indexFacility(fastify: FastifyInstance) {
   const facilities = await fastify.prisma.facility.findMany()

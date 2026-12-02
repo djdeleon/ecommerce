@@ -1,7 +1,6 @@
 import { FastifyInstance } from 'fastify'
-import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test } from 'vitest'
 import {
-  Courier,
   CourierStatus,
   FacilityType,
   FleetTransportType,
@@ -13,7 +12,6 @@ import {
   PhysicalVehicleStatus,
   VehicleType
 } from '@prisma/client'
-import { createParcel } from '#factory/parcel.factory.js'
 import { createUser } from '#factory/user.factory.js'
 import { seedMasterInfrustructure } from '../../prisma/seeders/tests/master-infrastructure-tests.seed.js'
 import { createManifest } from '#factory/manifest.factory.js'

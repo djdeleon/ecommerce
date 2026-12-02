@@ -24,10 +24,13 @@ export const BaseParcelBodySchema = Type.Object({
   ),
 
   // Handoff Method
-  handoffType: Type.Union([
-    Type.Literal('CourierPickup'),
-    Type.Literal('SenderDropoff')
-  ])
+  handoffType: Type.Optional(
+    Type.Union([
+      Type.Literal('Undecided'),
+      Type.Literal('CourierPickup'),
+      Type.Literal('SenderDropoff')
+    ])
+  )
 })
 
 export const ParcelParamsSchema = Type.Object({

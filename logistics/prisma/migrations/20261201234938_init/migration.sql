@@ -10,7 +10,7 @@ CREATE TYPE "CourierStatus" AS ENUM ('available', 'busy', 'offline');
 CREATE TYPE "UserRole" AS ENUM ('admin', 'manager', 'clerk', 'courier', 'customer');
 
 -- CreateEnum
-CREATE TYPE "HandoffType" AS ENUM ('courier_pickup', 'sender_dropoff');
+CREATE TYPE "HandoffType" AS ENUM ('undecided', 'courier_pickup', 'sender_dropoff');
 
 -- CreateEnum
 CREATE TYPE "parcel_status" AS ENUM ('booked', 'pending_pickup', 'ready_for_pickup', 'picked_up', 'arrived_at_origin_hub', 'dropped_at_origin_hub', 'departed_from_origin_hub', 'arrived_at_hub', 'offloaded', 'sorting', 'bagged', 'in_cargo', 'departed_from_hub', 'arrived_at_destination_hub', 'out_for_delivery', 'delivered', 'failed_delivery', 'rejected');
@@ -40,7 +40,7 @@ CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'dispatched', 'accumulating',
 CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'loading', 'dispatched', 'completed', 'arrived');
 
 -- CreateEnum
-CREATE TYPE "FleetTransportType" AS ENUM ('accumulation', 'line_haul', 'delivery');
+CREATE TYPE "FleetTransportType" AS ENUM ('accumulation', 'line_haul', 'delivery', 'inbound', 'outbound');
 
 -- CreateEnum
 CREATE TYPE "PipelineStatus" AS ENUM ('incoming', 'arrived', 'departed');
@@ -362,14 +362,14 @@ CREATE TABLE "parcels" (
     "origin_facility_id" INTEGER,
     "destination_facility_id" INTEGER,
     "current_facility_id" INTEGER,
-    "sorting_code_cache" VARCHAR(50) NOT NULL,
-    "routing_pipeline_cache" TEXT NOT NULL,
+    "sorting_code" VARCHAR(50) NOT NULL,
+    "routing_pipeline" TEXT NOT NULL,
     "recipient_name" TEXT NOT NULL,
     "recipient_phone" TEXT NOT NULL,
     "recipient_address" TEXT NOT NULL,
     "recipient_barangay_id" TEXT NOT NULL,
     "recipient_location" geometry(Point, 4326),
-    "handoff_type" "HandoffType" NOT NULL DEFAULT 'courier_pickup',
+    "handoff_type" "HandoffType" NOT NULL DEFAULT 'undecided',
     "assigned_courier_id" INTEGER,
     "status" "parcel_status" NOT NULL DEFAULT 'pending_pickup',
     "manifest_id" INTEGER,
@@ -507,6 +507,9 @@ CREATE TABLE "vehicle_location_logs" (
 
     CONSTRAINT "vehicle_location_logs_pkey" PRIMARY KEY ("id")
 );
+
+-- CreateIndex
+CREATE UNIQUE INDEX "sectors_code_key" ON "sectors"("code");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "facility_schedules_facility_id_key" ON "facility_schedules"("facility_id");
