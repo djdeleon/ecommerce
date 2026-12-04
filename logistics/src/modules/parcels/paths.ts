@@ -9,7 +9,7 @@ const createPath = (path: string) => {
 
 export const parcels = {
   //   getArrivedAtOriginHub: createPath('/parcels/arrived-at-origin-hub'),
-  store: '/parcels'
+  store: '/parcels',
   //   waybill: createPath('/parcels/:trackingNumber/waybill'),
   //   pickedUp: createPath('/parcels/:trackingNumber/picked-up'),
   //   bagged: createPath('/parcels/:trackingNumber/bagged'),
@@ -18,6 +18,33 @@ export const parcels = {
   //   delivered: createPath('/parcels/:trackingNumber/delivered'),
   //   outForDelivery: createPath('/parcels/:trackingNumber/out-for-delivery'),
   //   journey: createPath('/parcels/:trackingNumber/journey'),
+
+  readyForPickup: createPath(
+    '/api/v1/parcels/:trackingNumber/ready-for-pickup'
+  ),
+  pickedUp: createPath('/api/v1/parcels/:trackingNumber/picked-up'),
+  droppedAtOriginHub: createPath(
+    '/api/v1/parcels/:trackingNumber/dropped-at-origin-hub'
+  ),
+  departedFromOriginHub: createPath(
+    '/api/v1/parcels/:trackingNumber/departed-from-origin-hub'
+  ),
+  arrivedAtHub: createPath('/api/v1/parcels/:trackingNumber/arrived-at-hub'),
+  offloaded: createPath('/api/v1/parcels/:trackingNumber/offloaded'),
+  bagged: createPath('/api/v1/parcels/:trackingNumber/bagged'),
+  inCargo: createPath('/api/v1/parcels/:trackingNumber/in-cargo'),
+  departedFromHub: createPath(
+    '/api/v1/parcels/:trackingNumber/departed-from-hub'
+  ),
+  arrivedAtDestinationHub: createPath(
+    '/api/v1/parcels/:trackingNumber/arrived-at-destination-hub'
+  ),
+  outForDelivery: createPath(
+    '/api/v1/parcels/:trackingNumber/out-for-delivery'
+  ),
+  delivered: createPath('/api/v1/parcels/:trackingNumber/delivered'),
+  failedDelivery: createPath('/api/v1/parcels/:trackingNumber/failed-delivery'),
+  rejected: createPath('/api/v1/parcels/:trackingNumber/rejected')
 } as const
 
 export const adminParcels = {

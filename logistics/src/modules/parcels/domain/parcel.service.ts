@@ -1,9 +1,13 @@
 import { FastifyInstance } from 'fastify'
 import { CreateParcelCommand } from './parcel.commands.js'
-import { HandoffType } from '@prisma/client'
+import { HandoffType, Parcel, ParcelStatus } from '@prisma/client'
 import { generateTrackingNumbers } from '../../tracking-numbers/service.js'
 import { calculateRoutingPipeline } from '#modules/routing/service.js'
 import { generateSortingCode } from '#commons/utils/sorting-code.js'
+import {
+  assertParcelTransition,
+  generateParcelEventDescription
+} from '../state-machine.js'
 
 export async function createParcel(
   fastify: FastifyInstance,
@@ -218,4 +222,653 @@ export async function getAdminParcelById(
   }
 
   return parcel
+}
+
+export async function readyForPickupParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.ReadyForPickup,
+    parcel.trackingNumber
+  )
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: { status: ParcelStatus.ReadyForPickup }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        status: ParcelStatus.ReadyForPickup,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.ReadyForPickup
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function pickedUpParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: {
+      manifest: {
+        include: {
+          fleetTransport: {
+            include: { courier: { include: { user: true } } }
+          }
+        }
+      },
+      delivery: {
+        include: {
+          fleetTransport: {
+            include: { courier: { include: { user: true } } }
+          }
+        }
+      }
+    }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.PickedUp,
+    parcel.trackingNumber
+  )
+
+  const courier =
+    parcel.manifest?.fleetTransport?.courier ||
+    parcel.delivery?.fleetTransport?.courier
+
+  if (!courier) {
+    throw new Error('CourierNotFoundOnFleetTransport')
+  }
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.PickedUp,
+        assignedCourierId: courier.id
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        courierId: courier.id,
+        status: ParcelStatus.PickedUp,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.PickedUp,
+          courierName: `${courier.user.firstName} ${courier.user.lastName}`,
+          plateNumber: courier.vehicleType
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function droppedAtOriginHubParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { originFacility: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.DroppedAtOriginHub,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.originFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.DroppedAtOriginHub,
+        currentFacilityId: parcel.originFacilityId,
+        currentSectorId: parcel.originSectorId
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.originFacilityId,
+        status: ParcelStatus.DroppedAtOriginHub,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.DroppedAtOriginHub,
+          hubName: facilityName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function departedFromOriginHubParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { currentFacility: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.DepartedFromOriginHub,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.currentFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.DepartedFromOriginHub
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.currentFacilityId,
+        status: ParcelStatus.DepartedFromOriginHub,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.DepartedFromOriginHub,
+          hubName: facilityName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function arrivedAtHubParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { currentFacility: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.ArrivedAtHub,
+    parcel.trackingNumber
+  )
+
+  if (!parcel.currentFacilityId) {
+    throw new Error("Parcel doesn't have a current facility assigned.")
+  }
+
+  const currentFacility = await fastify.prisma.facility.findFirstOrThrow({
+    where: { id: parcel.currentFacilityId }
+  })
+
+  const routingPipelineSegments = parcel.routingPipeline.split(' > ')
+  let nextFacilityCode: string | null = null
+
+  for (const [idx, code] of routingPipelineSegments.entries()) {
+    if (
+      code === currentFacility.code &&
+      idx < routingPipelineSegments.length - 1
+    ) {
+      nextFacilityCode = routingPipelineSegments[idx + 1]
+      break
+    }
+  }
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    let updatedParcel: Parcel
+
+    if (!nextFacilityCode) {
+      updatedParcel = await tx.parcel.update({
+        where: { trackingNumber },
+        data: {
+          status: ParcelStatus.ArrivedAtHub,
+          currentFacilityId: parcel.destinationFacilityId
+        }
+      })
+    } else {
+      const nextFacility = await tx.facility.findFirstOrThrow({
+        where: { code: nextFacilityCode }
+      })
+      updatedParcel = await tx.parcel.update({
+        where: { trackingNumber },
+        data: {
+          status: ParcelStatus.ArrivedAtHub,
+          currentFacilityId: nextFacility.id
+        }
+      })
+    }
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: currentFacility.id,
+        status: ParcelStatus.ArrivedAtHub,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.ArrivedAtHub,
+          hubName: currentFacility.name
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function offloadedParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { currentFacility: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.Offloaded,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.currentFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Offloaded
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.currentFacilityId,
+        status: ParcelStatus.Offloaded,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Offloaded,
+          hubName: facilityName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function baggedParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: {
+      currentFacility: true,
+      masterBag: true
+    }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.Bagged,
+    parcel.trackingNumber
+  )
+
+  const bagCode = parcel.masterBag?.code
+  const facilityName = parcel.currentFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Bagged
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.currentFacilityId,
+        status: ParcelStatus.Bagged,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Bagged,
+          bagCode,
+          hubName: facilityName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function inCargoParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { currentFacility: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.InCargo,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.currentFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.InCargo
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.currentFacilityId,
+        status: ParcelStatus.InCargo,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.InCargo,
+          hubName: facilityName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function departedFromHubParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { currentFacility: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.DepartedFromHub,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.currentFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.DepartedFromHub
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.currentFacilityId,
+        status: ParcelStatus.DepartedFromHub,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.DepartedFromHub,
+          hubName: facilityName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function arrivedAtDestinationHubParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { destinationFacility: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.ArrivedAtDestinationHub,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.destinationFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.ArrivedAtDestinationHub,
+        currentFacilityId: parcel.destinationFacilityId,
+        currentSectorId: parcel.destinationSectorId
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.destinationFacilityId,
+        status: ParcelStatus.ArrivedAtDestinationHub,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.ArrivedAtDestinationHub,
+          hubName: facilityName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function outForDeliveryParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: {
+      assignedCourier: { include: { user: true } },
+      delivery: {
+        include: {
+          fleetTransport: {
+            include: { courier: { include: { user: true } } }
+          }
+        }
+      }
+    }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.OutForDelivery,
+    parcel.trackingNumber
+  )
+
+  const courier =
+    parcel.assignedCourier || parcel.delivery?.fleetTransport?.courier
+
+  const courierName = courier
+    ? `${courier.user.firstName} ${courier.user.lastName}`
+    : undefined
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.OutForDelivery,
+        ...(courier && { assignedCourierId: courier.id })
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        courierId: courier?.id,
+        status: ParcelStatus.OutForDelivery,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.OutForDelivery,
+          courierName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function deliveredParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { assignedCourier: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.Delivered,
+    parcel.trackingNumber
+  )
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Delivered
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        courierId: parcel.assignedCourierId,
+        status: ParcelStatus.Delivered,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Delivered,
+          recipientName: parcel.recipientName
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function failedDeliveryParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string,
+  reason?: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { assignedCourier: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.FailedDelivery,
+    parcel.trackingNumber
+  )
+
+  const failureReason = reason ?? 'Recipient unavailable or address incorrect.'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.FailedDelivery
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        courierId: parcel.assignedCourierId,
+        status: ParcelStatus.FailedDelivery,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.FailedDelivery,
+          reason: failureReason
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function rejectedParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string,
+  reason?: string
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: { assignedCourier: true }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.Rejected,
+    parcel.trackingNumber
+  )
+
+  const rejectionReason = reason ?? 'Parcel rejected by facility or recipient.'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Rejected
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        courierId: parcel.assignedCourierId,
+        status: ParcelStatus.Rejected,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Rejected,
+          reason: rejectionReason
+        })
+      }
+    })
+
+    return updatedParcel
+  })
 }

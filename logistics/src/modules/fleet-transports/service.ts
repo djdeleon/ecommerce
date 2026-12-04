@@ -424,13 +424,72 @@ export async function dispatchFleetTransport(
   fastify: FastifyInstance,
   id: number
 ) {
-  const fleetTransport = await fastify.prisma.fleetTransport.update({
+  const fleetTransport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
     where: { id },
-    data: { dispatchedAt: new Date() },
-    include: { vehicle: true, courier: true }
+    include: {
+      vehicle: true,
+      courier: { include: { user: true } },
+      facility: true,
+      masterBags: {
+        include: { parcels: true }
+      }
+    }
   })
 
-  await fastify.prisma.$transaction(async (tx) => {
+  if (fleetTransport.dispatchedAt) {
+    throw Error('Dispatch is already set.')
+  }
+
+  if (!fleetTransport.courierId) {
+    throw Error(
+      'Cannot dispatch as there is no courier assigned to this tranport.'
+    )
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.LineHaul &&
+    !fleetTransport.networkLegId
+  ) {
+    throw Error(
+      'Cannot dispatch as there is no selected network leg for this tranport.'
+    )
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.LineHaul &&
+    fleetTransport.masterBags.length === 0
+  ) {
+    throw Error(
+      'Cannot dispatch as there is no loaded master bags for this tranport.'
+    )
+  }
+
+  if (
+    (fleetTransport.scheduledFor === FleetTransportType.Manifest ||
+      fleetTransport.scheduledFor === FleetTransportType.Delivery) &&
+    !fleetTransport.route
+  ) {
+    throw Error('Cannot dispatch as there is no response from the OSRM Route.')
+  }
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedTransport = await tx.fleetTransport.update({
+      where: { id },
+      data: { dispatchedAt: new Date() },
+      include: { vehicle: true, courier: true, masterBags: true }
+    })
+
+    if (fleetTransport.courierId) {
+      const courier = await tx.courier.update({
+        where: { id: fleetTransport.courierId },
+        data: { status: CourierStatus.Busy }
+      })
+
+      await tx.courierLog.create({
+        data: { courierId: courier.id, status: CourierStatus.Busy }
+      })
+    }
+
     const physicalVehicle = await tx.physicalVehicle.update({
       where: { id: fleetTransport.vehicleId },
       data: { status: PhysicalVehicleStatus.InTransit }
@@ -442,9 +501,46 @@ export async function dispatchFleetTransport(
         status: PhysicalVehicleStatus.InTransit
       }
     })
-  })
 
-  return fleetTransport
+    const masterBagIds = fleetTransport.masterBags.map((mb) => mb.id)
+    const parcelsInBags = fleetTransport.masterBags.flatMap((mb) => mb.parcels)
+
+    const targetStatus =
+      fleetTransport.facility.parentId === null
+        ? ParcelStatus.DepartedFromOriginHub
+        : ParcelStatus.DepartedFromHub
+
+    const allParcelsToUpdate = [...parcelsInBags]
+    const parcelIds = allParcelsToUpdate.map((p) => p.id)
+
+    if (parcelIds.length > 0) {
+      await tx.parcel.updateMany({
+        where: { id: { in: parcelIds } },
+        data: { status: targetStatus }
+      })
+
+      await tx.parcelLog.createMany({
+        data: parcelIds.map((parcelId) => ({
+          parcelId,
+          facilityId: fleetTransport.facilityId,
+          status: targetStatus,
+          description: generateParcelEventDescription({
+            status: targetStatus as any,
+            hubName: fleetTransport.facility.name
+          })
+        }))
+      })
+    }
+
+    if (masterBagIds.length > 0) {
+      await tx.masterBag.updateMany({
+        where: { id: { in: masterBagIds } },
+        data: { status: MasterBagStatus.Dispatched }
+      })
+    }
+
+    return updatedTransport
+  })
 }
 
 export async function arriveFleetTransport(

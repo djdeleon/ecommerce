@@ -1,27 +1,43 @@
 import {
   FacilityType,
+  FleetTransportType,
   HandoffType,
+  ManifestStatus,
+  MasterBagStatus,
   ParcelStatus,
+  PhysicalVehicleStatus,
   ShippingServiceType,
-  UserRole
+  SortingBatchStatus,
+  TransitMode,
+  UserRole,
+  VehicleType
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test } from 'vitest'
 import { createClient } from '#factory/client.factory.js'
 import { generateTrackingNumbers } from '#modules/tracking-numbers/service.js'
 import { calculateDigest, decryptSecret } from '#commons/utils/crypto.js'
 import { seedMasterInfrustructure } from '../../prisma/seeders/tests/master-infrastructure-tests.seed.js'
 import { adminParcels, clientParcels, parcels } from '#modules/parcels/paths.js'
 import { createUser } from '#factory/user.factory.js'
-import { createFacility } from '#factory'
+import { createCourier, createFacility, createParcel } from '#factory'
 import { createSector } from '#factory/sector.factory.js'
+import { createManifest } from '#factory/manifest.factory.js'
+import { manifests } from '#modules/manifests/paths.js'
+import crypto from 'crypto'
+import { sortingBatches } from '#modules/fulfillment-sortation/paths/sorting-batch.path.js'
+import { createNetworkLeg } from '#factory/network-leg.factory.js'
+import { masterBags } from '#modules/fulfillment-sortation/paths/master-bag.path.js'
+import { fleetTransports } from '#modules/fleet-transports/paths.js'
 
 describe('Parcel Domain', () => {
   let app: FastifyInstance
+  let headers: Record<string, string> = {}
+  let seedData: Awaited<
+    ReturnType<typeof facilityToFacilityRoutingPipelineSeed>
+  >
 
   async function facilityToFacilityRoutingPipelineSeed() {
-    // Facility to Facility
-    // - MNL to MAR
     const origBranch = await createFacility(app, {
       name: 'Manila Sorting Gateway',
       code: 'GW-MNL-01',
@@ -33,17 +49,6 @@ describe('Parcel Domain', () => {
       parentId: null
     })
 
-    // Hierarchical PH Address (Origin)
-    // Region
-    await app.prisma.region.create({
-      data: {
-        id: '1300000000',
-        name: 'National Capital Region (NCR)',
-        code: 'NCR'
-      }
-    })
-    // Province (null)
-    // City
     const origCity = await app.prisma.city.create({
       data: {
         id: '1380600000',
@@ -52,7 +57,7 @@ describe('Parcel Domain', () => {
         provinceId: null
       }
     })
-    // Barangay
+
     const origBrgy = await app.prisma.barangay.create({
       data: {
         id: '1380601148',
@@ -71,59 +76,11 @@ describe('Parcel Domain', () => {
             [120.997335, 14.618191],
             [120.996161, 14.620762],
             [120.993822, 14.622563],
-            [120.992624, 14.623468],
-            [120.990515, 14.625138],
-            [120.993059, 14.635933],
-            [120.986756, 14.630045],
-            [120.98416, 14.630203],
-            [120.983397, 14.631246],
-            [120.981065, 14.630995],
-            [120.981462, 14.634183],
-            [120.982329, 14.636257],
-            [120.981839, 14.638013],
-            [120.981441, 14.638564],
-            [120.979039, 14.637893],
-            [120.979709, 14.635522],
-            [120.977955, 14.63553],
-            [120.976568, 14.635175],
-            [120.973495, 14.63288],
-            [120.968625, 14.635591],
-            [120.966723, 14.635124],
-            [120.963338, 14.635905],
-            [120.960971, 14.635985],
-            [120.961357, 14.629692],
-            [120.957068, 14.633312],
-            [120.941395, 14.634231],
-            [120.959373, 14.629056],
-            [120.959942, 14.626081],
-            [120.955452, 14.61921],
-            [120.956795, 14.61437],
-            [120.957451, 14.611794],
-            [120.959763, 14.611374],
-            [120.962971, 14.609596],
-            [120.964269, 14.608686],
-            [120.966686, 14.608671],
-            [120.966701, 14.607737],
-            [120.967222, 14.607249],
-            [120.970213, 14.605748],
-            [120.971737, 14.603624],
-            [120.973861, 14.60178],
-            [120.975703, 14.60305],
-            [120.975355, 14.604802],
-            [120.975829, 14.605573],
-            [120.977192, 14.607016],
-            [120.979001, 14.608776],
-            [120.980097, 14.608849],
-            [120.980508, 14.609865],
-            [120.986321, 14.609856],
-            [120.990724, 14.61182],
             [120.997335, 14.618191]
           ]
         ]
       },
-      barangayIds: [
-        '1380601148' // Selected Barangay 148
-      ],
+      barangayIds: ['1380601148'],
       facilityId: origBranch.id
     })
 
@@ -131,17 +88,13 @@ describe('Parcel Domain', () => {
       name: 'FSTFY Marikina Hub',
       code: 'BR-MAR-01',
       address:
-        'Sumulong Highway cor. Shoe Avenue, Barangay Santo Niño / Santa Elena, Marikina City, 1800 Metro Manila, Philippines',
+        'Sumulong Highway cor. Shoe Avenue, Marikina City, 1800 Metro Manila, Philippines',
       type: FacilityType.LocalBranch,
       longitude: 121.09961,
       latitude: 14.633084,
       parentId: origBranch.id
     })
 
-    // Hierarchical PH Address (Destination)
-    // Region (already created)
-    // Province (null)
-    // City
     const destCity = await app.prisma.city.create({
       data: {
         id: '1380700000',
@@ -150,7 +103,7 @@ describe('Parcel Domain', () => {
         provinceId: null
       }
     })
-    // Barangay
+
     const destBrgy = await app.prisma.barangay.create({
       data: {
         id: '1380700001',
@@ -169,22 +122,53 @@ describe('Parcel Domain', () => {
             [121.079017, 14.618],
             [121.081742, 14.623036],
             [121.097633, 14.619783],
-            [121.10496, 14.621358],
-            [121.104989, 14.629395],
-            [121.108693, 14.636472],
-            [121.100845, 14.644581],
-            [121.089698, 14.646052],
-            [121.088456, 14.644246],
-            [121.07733, 14.635216],
-            [121.07438, 14.628329],
             [121.079017, 14.618]
           ]
         ]
       },
-      barangayIds: [
-        '1380700001' // Barangay Barangka
-      ],
+      barangayIds: ['1380700001'],
       facilityId: destBranch.id
+    })
+
+    await createNetworkLeg(app, {
+      sourceFacilityId: origBranch.id,
+      destinationFacilityId: destBranch.id,
+      laneCode: 'LEG-A-B',
+      distanceMtr: 10000,
+      vehicleProfile: VehicleType.Truck,
+      baseTransitDuration: 3600,
+      mode: TransitMode.HighwayLinehaul,
+      route: {
+        type: 'LineString',
+        coordinates: [
+          [120, 14],
+          [121, 15]
+        ]
+      }
+    })
+
+    const vehicleProfile = await app.prisma.vehicleProfile.create({
+      data: {
+        brand: 'Mitsubishi',
+        modelName: 'L300',
+        variant: 'Van',
+        maxWeightCapacityG: 1000000,
+        maxUsableVolumeCbm: 3.3,
+        allocationVolumeTarget: 0.75,
+        lengthMm: 4000,
+        widthMm: 1700,
+        heightMm: 1800,
+        type: VehicleType.Van
+      }
+    })
+
+    const physicalVehicle = await app.prisma.physicalVehicle.create({
+      data: {
+        vehicleProfileId: vehicleProfile.id,
+        assignedFacilityId: origBranch.id,
+        status: PhysicalVehicleStatus.Available,
+        plateNumber: 'ABC-1234'
+      }
     })
 
     return {
@@ -193,14 +177,18 @@ describe('Parcel Domain', () => {
       origS01,
       destS01,
       origBranch,
-      destBranch
+      destBranch,
+      physicalVehicle
     }
   }
-  beforeAll(async () => {
-    app = (globalThis as any).app as FastifyInstance
-  })
 
-  const expectedKey = process.env.LOGISTICS_KEY
+  beforeEach(async () => {
+    app = globalThis.app
+
+    const { token: adminToken } = await createUser(app, UserRole.Admin)
+    headers = { authorization: `Bearer ${adminToken}` }
+    seedData = await facilityToFacilityRoutingPipelineSeed()
+  })
 
   describe('Parcel Lifecycle - Routing Pipeline Services', () => {
     /**
@@ -286,15 +274,11 @@ describe('Parcel Domain', () => {
   })
 
   describe('4 Ways to Create Parcels', () => {
-    test.only('a parcel can be booked by system: Ecommerce Client Vendor (sender) - HandoffType [SenderDropoff]', async () => {
-      const { token } = await createUser(app, UserRole.Customer)
-
-      const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
-        await facilityToFacilityRoutingPipelineSeed()
-
+    test('a parcel can be booked by system: Ecommerce Client Vendor (sender) - HandoffType [SenderDropoff]', async () => {
       const client = await createClient(app, { name: 'Laravel E-Commerce' })
+      const plainTextSecret = decryptSecret(client.apiSecret)
 
-      // Sender (Store) (Origin)
+      // Sender (Store) (Origin) using seedData
       const store = await app.prisma.store.create({
         data: {
           clientId: client.id,
@@ -302,7 +286,7 @@ describe('Parcel Domain', () => {
           name: 'Laravel E-Commerce - Manila',
           contactNumber: '09171234567',
           streetAddress: 'Block 5 Lot 12, Muzon',
-          barangayId: origBrgy.id
+          barangayId: seedData.origBrgy.id
         }
       })
 
@@ -323,18 +307,26 @@ describe('Parcel Domain', () => {
         recipientName: 'Maria Clara',
         recipientPhone: '09189876543',
         recipientAddress: '123 Barangka St',
-        recipientBarangayId: destBrgy.id,
+        recipientBarangayId: seedData.destBrgy.id,
         recipientCoordinates: {
           lng: 121.0821671,
           lat: 14.6327704
         }
       }
 
+      // Compute HMAC signature required by client-signature-auth middleware
+      const rawBodyString = JSON.stringify(payload)
+      const signature = crypto
+        .createHash('md5')
+        .update(rawBodyString + plainTextSecret, 'utf8')
+        .digest('base64')
+
       const response = await app.inject({
         method: 'POST',
         url: clientParcels.store,
         headers: {
-          authorization: `Bearer ${token}`
+          'x-api-key': client.apiKey,
+          'x-signature': signature
         },
         body: payload
       })
@@ -348,13 +340,13 @@ describe('Parcel Domain', () => {
         customerId: null,
         handoffType: HandoffType.Undecided,
         status: ParcelStatus.Booked,
-        originSectorId: origS01.id,
-        destinationSectorId: destS01.id,
-        originFacilityId: origBranch.id,
-        destinationFacilityId: destBranch.id,
+        originSectorId: seedData.origS01.id,
+        destinationSectorId: seedData.destS01.id,
+        originFacilityId: seedData.origBranch.id,
+        destinationFacilityId: seedData.destBranch.id,
         calculatedCbm: 0.003,
         recipientName: 'Maria Clara',
-        recipientBarangayId: destBrgy.id,
+        recipientBarangayId: seedData.destBrgy.id,
         recipientCoordinates: {
           lng: payload.recipientCoordinates.lng,
           lat: payload.recipientCoordinates.lat
@@ -366,19 +358,16 @@ describe('Parcel Domain', () => {
         where: { id: body.data.id },
         include: { parcelLogs: true }
       })
+
       expect(savedParcel).not.toBeNull()
       expect(savedParcel?.parcelLogs).toHaveLength(1)
     })
 
-    test.only('a parcel can be booked by system: Ecommerce Client Vendor (sender) - HandoffType [CourierPickup]', async () => {
-      const { token } = await createUser(app, UserRole.Customer)
-
-      const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
-        await facilityToFacilityRoutingPipelineSeed()
-
+    test('a parcel can be booked by system: Ecommerce Client Vendor (sender) - HandoffType [CourierPickup]', async () => {
       const client = await createClient(app, { name: 'Laravel E-Commerce' })
+      const plainTextSecret = decryptSecret(client.apiSecret)
 
-      // Sender (Store) (Origin)
+      // Sender (Store) (Origin) using seedData
       const store = await app.prisma.store.create({
         data: {
           clientId: client.id,
@@ -386,7 +375,7 @@ describe('Parcel Domain', () => {
           name: 'Laravel E-Commerce - Manila',
           contactNumber: '09171234567',
           streetAddress: 'Block 5 Lot 12, Muzon',
-          barangayId: origBrgy.id
+          barangayId: seedData.origBrgy.id
         }
       })
 
@@ -398,6 +387,7 @@ describe('Parcel Domain', () => {
 
       const payload = {
         storeId: store.id,
+        handoffType: HandoffType.CourierPickup,
         shippingServiceType: ShippingServiceType.R,
         weightGrams: 1500,
         lengthCm: 20,
@@ -407,18 +397,26 @@ describe('Parcel Domain', () => {
         recipientName: 'Maria Clara',
         recipientPhone: '09189876543',
         recipientAddress: '123 Barangka St',
-        recipientBarangayId: destBrgy.id,
+        recipientBarangayId: seedData.destBrgy.id,
         recipientCoordinates: {
           lng: 121.0821671,
           lat: 14.6327704
         }
       }
 
+      // Compute HMAC signature for client signature auth middleware
+      const rawBodyString = JSON.stringify(payload)
+      const signature = crypto
+        .createHash('md5')
+        .update(rawBodyString + plainTextSecret, 'utf8')
+        .digest('base64')
+
       const response = await app.inject({
         method: 'POST',
         url: clientParcels.store,
         headers: {
-          authorization: `Bearer ${token}`
+          'x-api-key': client.apiKey,
+          'x-signature': signature
         },
         body: payload
       })
@@ -430,15 +428,15 @@ describe('Parcel Domain', () => {
       expect(body.data).toMatchObject({
         storeId: store.id,
         customerId: null,
-        handoffType: HandoffType.Undecided,
+        handoffType: HandoffType.CourierPickup,
         status: ParcelStatus.Booked,
-        originSectorId: origS01.id,
-        destinationSectorId: destS01.id,
-        originFacilityId: origBranch.id,
-        destinationFacilityId: destBranch.id,
+        originSectorId: seedData.origS01.id,
+        destinationSectorId: seedData.destS01.id,
+        originFacilityId: seedData.origBranch.id,
+        destinationFacilityId: seedData.destBranch.id,
         calculatedCbm: 0.003,
         recipientName: 'Maria Clara',
-        recipientBarangayId: destBrgy.id,
+        recipientBarangayId: seedData.destBrgy.id,
         recipientCoordinates: {
           lng: payload.recipientCoordinates.lng,
           lat: payload.recipientCoordinates.lat
@@ -450,15 +448,13 @@ describe('Parcel Domain', () => {
         where: { id: body.data.id },
         include: { parcelLogs: true }
       })
+
       expect(savedParcel).not.toBeNull()
       expect(savedParcel?.parcelLogs).toHaveLength(1)
     })
 
-    test.only('a parcel can be booked by admin: Customer Platform (sender) [WalkIn] - HandoffType [SenderDropoff]', async () => {
-      const { user, token } = await createUser(app, UserRole.Customer)
-
-      const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
-        await facilityToFacilityRoutingPipelineSeed()
+    test('a parcel can be booked by admin: Customer Platform (sender) [WalkIn] - HandoffType [SenderDropoff]', async () => {
+      const { user } = await createUser(app, UserRole.Customer)
 
       // This is used for the Admin to be able to select the Customer on the dropdown
       // Customer fills out a paper form
@@ -467,7 +463,7 @@ describe('Parcel Domain', () => {
           userId: user.id,
           contactNumber: '09171234567',
           streetAddress: 'Block 5 Lot 12, Muzon',
-          barangayId: origBrgy.id
+          barangayId: seedData.origBrgy.id
         }
       })
 
@@ -483,15 +479,13 @@ describe('Parcel Domain', () => {
         recipientName: 'Maria Clara',
         recipientPhone: '09189876543',
         recipientAddress: '123 Barangka St',
-        recipientBarangayId: destBrgy.id
+        recipientBarangayId: seedData.destBrgy.id
       }
 
       const response = await app.inject({
         method: 'POST',
         url: adminParcels.store,
-        headers: {
-          authorization: `Bearer ${token}`
-        },
+        headers,
         body: payload
       })
 
@@ -504,13 +498,13 @@ describe('Parcel Domain', () => {
         storeId: null,
         handoffType: HandoffType.SenderDropoff,
         status: ParcelStatus.ArrivedAtOriginHub,
-        originSectorId: origS01.id,
-        destinationSectorId: destS01.id,
-        originFacilityId: origBranch.id,
-        destinationFacilityId: destBranch.id,
+        originSectorId: seedData.origS01.id,
+        destinationSectorId: seedData.destS01.id,
+        originFacilityId: seedData.origBranch.id,
+        destinationFacilityId: seedData.destBranch.id,
         calculatedCbm: 0.003, // (20 * 15 * 10) / 1_000_000
         recipientName: 'Maria Clara',
-        recipientBarangayId: destBrgy.id
+        recipientBarangayId: seedData.destBrgy.id
       })
       expect(body.data.trackingNumber).toBeTruthy()
 
@@ -518,23 +512,21 @@ describe('Parcel Domain', () => {
         where: { id: body.data.id },
         include: { parcelLogs: true }
       })
+
       expect(savedParcel).not.toBeNull()
       expect(savedParcel?.parcelLogs).toHaveLength(1)
     })
 
-    test.only('a parcel can be booked by customer: Customer Platform (sender) [WalkIn] - HandoffType [CourierPickup]', async () => {
-      const { user, token } = await createUser(app, UserRole.Customer)
+    test('a parcel can be booked by customer: Customer Platform (sender) [WalkIn] - HandoffType [CourierPickup]', async () => {
+      const { user } = await createUser(app, UserRole.Customer)
 
-      const { origBrgy, destBrgy, origS01, destS01, origBranch, destBranch } =
-        await facilityToFacilityRoutingPipelineSeed()
-
-      // Sender (Existing Customer) (Origin)
+      // Sender (Existing Customer) (Origin) using seedData
       const customer = await app.prisma.customer.create({
         data: {
           userId: user.id,
           contactNumber: '09171234567',
           streetAddress: 'Block 5 Lot 12, Muzon',
-          barangayId: origBrgy.id
+          barangayId: seedData.origBrgy.id
         }
       })
 
@@ -550,15 +542,13 @@ describe('Parcel Domain', () => {
         recipientName: 'Maria Clara',
         recipientPhone: '09189876543',
         recipientAddress: '123 Barangka St',
-        recipientBarangayId: destBrgy.id
+        recipientBarangayId: seedData.destBrgy.id
       }
 
       const response = await app.inject({
         method: 'POST',
         url: parcels.store,
-        headers: {
-          authorization: `Bearer ${token}`
-        },
+        headers,
         body: payload
       })
 
@@ -571,13 +561,13 @@ describe('Parcel Domain', () => {
         storeId: null,
         handoffType: HandoffType.CourierPickup,
         status: ParcelStatus.ReadyForPickup,
-        originSectorId: origS01.id,
-        destinationSectorId: destS01.id,
-        originFacilityId: origBranch.id,
-        destinationFacilityId: destBranch.id,
+        originSectorId: seedData.origS01.id,
+        destinationSectorId: seedData.destS01.id,
+        originFacilityId: seedData.origBranch.id,
+        destinationFacilityId: seedData.destBranch.id,
         calculatedCbm: 0.003,
         recipientName: 'Maria Clara',
-        recipientBarangayId: destBrgy.id
+        recipientBarangayId: seedData.destBrgy.id
       })
       expect(body.data.trackingNumber).toBeTruthy()
 
@@ -585,8 +575,665 @@ describe('Parcel Domain', () => {
         where: { id: body.data.id },
         include: { parcelLogs: true }
       })
+
       expect(savedParcel).not.toBeNull()
       expect(savedParcel?.parcelLogs).toHaveLength(1)
+    })
+  })
+
+  describe.only('Parcel Domain - Lifecycle State Machine Transitions', () => {
+    describe('State Transition: ReadyForPickup', () => {
+      describe('State Transition: ReadyForPickup (E-Commerce Vendor Trigger)', () => {
+        test('PATCH /api/v1/parcels/:trackingNumber/ready-for-pickup: successfully transitions a Booked parcel to ReadyForPickup when triggered by E-Commerce merchant', async () => {
+          const client = await app.prisma.client.create({
+            data: {
+              name: 'GadgetHub PH',
+              apiKey: 'test-api-key-123',
+              apiSecret: 'test-secret',
+              webhookUrl: 'https://example.com/webhook',
+              webhookSecret: 'wh-secret'
+            }
+          })
+
+          const parcel = await createParcel(app, {
+            clientId: client.id,
+            status: ParcelStatus.Booked,
+            originSectorId: seedData.origS01.id,
+            destinationSectorId: seedData.destS01.id,
+            originFacilityId: seedData.origBranch.id,
+            destinationFacilityId: seedData.destBranch.id
+          })
+
+          const response = await app.inject({
+            method: 'PATCH',
+            url: parcels.readyForPickup(parcel.trackingNumber),
+            headers: { 'x-api-key': client.apiKey }
+          })
+
+          const body = response.json()
+
+          expect(response.statusCode).toBe(200)
+          expect(body.message).toBe(
+            'Parcel marked as ready for pickup successfully.'
+          )
+          expect(body.data.status).toBe(ParcelStatus.ReadyForPickup)
+
+          const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+            where: { id: parcel.id },
+            include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+          })
+
+          expect(dbParcel.status).toBe(ParcelStatus.ReadyForPickup)
+          expect(dbParcel.parcelLogs[0].status).toBe(
+            ParcelStatus.ReadyForPickup
+          )
+        })
+      })
+
+      describe('State Transition: ReadyForPickup (Parcel Creation Handoff: Customer Platform - Courier Pickup Trigger)', () => {
+        test('POST /api/v1/parcels: successfully creates a customer parcel with CourierPickup handoff initialized at ReadyForPickup', async () => {
+          const { user } = await createUser(app, UserRole.Customer)
+
+          const customer = await app.prisma.customer.create({
+            data: {
+              userId: user.id,
+              contactNumber: '09171234567',
+              streetAddress: 'Block 5 Lot 12, Muzon',
+              barangayId: seedData.origBrgy.id
+            }
+          })
+
+          const payload = {
+            customerId: customer.id,
+            handoffType: HandoffType.CourierPickup,
+            shippingServiceType: ShippingServiceType.R,
+            weightGrams: 1500,
+            lengthCm: 20,
+            widthCm: 15,
+            heightCm: 10,
+            declaredValue: 500,
+            recipientName: 'Maria Clara',
+            recipientPhone: '09189876543',
+            recipientAddress: '123 Barangka St',
+            recipientBarangayId: seedData.destBrgy.id
+          }
+
+          const response = await app.inject({
+            method: 'POST',
+            url: parcels.store,
+            headers,
+            body: payload
+          })
+
+          const body = response.json()
+
+          expect(response.statusCode).toBe(201)
+          expect(body.message).toBe('Parcel created successfully.')
+          expect(body.data).toMatchObject({
+            customerId: customer.id,
+            storeId: null,
+            handoffType: HandoffType.CourierPickup,
+            status: ParcelStatus.ReadyForPickup,
+            originSectorId: seedData.origS01.id,
+            destinationSectorId: seedData.destS01.id,
+            originFacilityId: seedData.origBranch.id,
+            destinationFacilityId: seedData.destBranch.id,
+            calculatedCbm: 0.003,
+            recipientName: 'Maria Clara',
+            recipientBarangayId: seedData.destBrgy.id
+          })
+          expect(body.data.trackingNumber).toBeTruthy()
+
+          const savedParcel = await app.prisma.parcel.findUnique({
+            where: { id: body.data.id },
+            include: { parcelLogs: true }
+          })
+          expect(savedParcel).not.toBeNull()
+          expect(savedParcel?.parcelLogs).toHaveLength(1)
+        })
+      })
+    })
+
+    describe('State Transition: PickedUp', () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/picked-up: successfully transitions a ReadyForPickup parcel to PickedUp', async () => {
+        const { courier } = await createCourier(app, {
+          currentFacilityId: seedData.origBranch.id
+        })
+
+        const { parcelIds } = await createManifest(app, {
+          facilityId: seedData.origBranch.id,
+          parcelOverrides: {
+            status: ParcelStatus.ReadyForPickup,
+            originSectorId: seedData.origS01.id,
+            destinationSectorId: seedData.destS01.id,
+            originFacilityId: seedData.origBranch.id,
+            destinationFacilityId: seedData.destBranch.id
+          },
+          fleetTransportOverrides: { courierId: courier.id },
+          manifestOverrides: { status: ManifestStatus.Dispatched }
+        })
+
+        const parcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcelIds[0] }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.pickedUp(parcel.trackingNumber),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(200)
+        expect(body.message).toBe('Parcel picked up successfully.')
+        expect(body.data.status).toBe(ParcelStatus.PickedUp)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id },
+          include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+        })
+
+        expect(dbParcel.status).toBe(ParcelStatus.PickedUp)
+        expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.PickedUp)
+      })
+
+      test('PATCH /api/v1/parcels/:trackingNumber/picked-up: blocks invalid transition from illegal states', async () => {
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.Delivered,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.pickedUp(parcel.trackingNumber),
+          headers
+        })
+
+        expect(response.statusCode).toBeGreaterThanOrEqual(400)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id }
+        })
+        expect(dbParcel.status).toBe(ParcelStatus.Delivered)
+      })
+    })
+
+    describe('State Transition: ArrivedAtOriginHub ; Triggered By: Manifest Arrive Endpoint', () => {
+      test('PATCH /api/v1/manifests/:code/arrive: successfully transitions attached PickedUp parcels to ArrivedAtOriginHub', async () => {
+        const { courier } = await createCourier(app, {
+          currentFacilityId: seedData.origBranch.id
+        })
+
+        const { manifest, parcelIds } = await createManifest(app, {
+          facilityId: seedData.origBranch.id,
+          parcelOverrides: {
+            status: ParcelStatus.PickedUp,
+            originSectorId: seedData.origS01.id,
+            destinationSectorId: seedData.destS01.id,
+            originFacilityId: seedData.origBranch.id,
+            destinationFacilityId: seedData.destBranch.id
+          },
+          fleetTransportOverrides: { courierId: courier.id },
+          manifestOverrides: { status: ManifestStatus.Completed }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: manifests.arrive(manifest.code),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(200)
+        expect(body.message).toBe('Manifest arrived successfully.')
+        expect(body.data.status).toBe(ManifestStatus.Arrived)
+
+        // Verify that the parcels attached to this manifest transitioned to ArrivedAtOriginHub
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcelIds[0] },
+          include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+        })
+
+        expect(dbParcel.status).toBe(ParcelStatus.ArrivedAtOriginHub)
+        expect(dbParcel.parcelLogs[0].status).toBe(
+          ParcelStatus.ArrivedAtOriginHub
+        )
+      })
+    })
+
+    describe('State Transition: Offloaded', () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/offloaded: successfully transitions an ArrivedAtOriginHub parcel to Offloaded', async () => {
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.ArrivedAtOriginHub,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id,
+          currentFacilityId: seedData.origBranch.id
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.offloaded(parcel.trackingNumber),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(200)
+        expect(body.message).toBe('Parcel offloaded successfully.')
+        expect(body.data.status).toBe(ParcelStatus.Offloaded)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id },
+          include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+        })
+
+        expect(dbParcel.status).toBe(ParcelStatus.Offloaded)
+        expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.Offloaded)
+      })
+
+      test('PATCH /api/v1/parcels/:trackingNumber/offloaded: blocks invalid transition from illegal states', async () => {
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.Booked,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.offloaded(parcel.trackingNumber),
+          headers
+        })
+
+        expect(response.statusCode).toBeGreaterThanOrEqual(400)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id }
+        })
+        expect(dbParcel.status).toBe(ParcelStatus.Booked)
+      })
+    })
+
+    describe('State Transition: Sorting', () => {
+      describe('State Transition: Sorting (Sorting Machine Trigger)', () => {
+        test('POST /api/v1/sorting-batches/tunnel-scan: successfully triggers parcel Sorting via automated scanner tunnel', async () => {
+          const sortingBatch = await app.prisma.sortingBatch.create({
+            data: {
+              code: 'SB-20261005-001',
+              facilityId: seedData.origBranch.id,
+              status: SortingBatchStatus.Active,
+              cutOffTime: new Date()
+            }
+          })
+
+          await app.prisma.masterBag.create({
+            data: {
+              code: 'MB-20261005-001',
+              sortingBatchId: sortingBatch.id,
+              currentFacilityId: seedData.origBranch.id,
+              nextFacilityId: seedData.destBranch.id,
+              status: MasterBagStatus.Open
+            }
+          })
+
+          const parcel = await createParcel(app, {
+            status: ParcelStatus.Offloaded,
+            originSectorId: seedData.origS01.id,
+            destinationSectorId: seedData.destS01.id,
+            originFacilityId: seedData.origBranch.id,
+            destinationFacilityId: seedData.destBranch.id,
+            currentFacilityId: seedData.origBranch.id
+          })
+
+          const response = await app.inject({
+            method: 'POST',
+            url: sortingBatches.tunnelScan(parcel.trackingNumber),
+            headers,
+            body: {
+              trackingNumber: parcel.trackingNumber
+            }
+          })
+
+          const body = response.json()
+
+          expect(response.statusCode).toBe(200)
+          expect(body.message).toBe(
+            'Sorting Batch Parcel scanned successfully.'
+          )
+          expect(body.data.tunnelSensorStatus).toBe('SUCCESS')
+
+          const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+            where: { id: parcel.id },
+            include: {
+              parcelLogs: { orderBy: { createdAt: 'desc' } },
+              auditLog: true
+            }
+          })
+
+          expect(dbParcel.status).toBe(ParcelStatus.Bagged)
+          expect(dbParcel.masterBagId).not.toBeNull()
+          expect(dbParcel.auditLog).not.toBeNull()
+          expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.Bagged)
+          expect(dbParcel.parcelLogs[1].status).toBe(ParcelStatus.Sorting)
+          expect(dbParcel.parcelLogs[1].description).toContain(
+            'Automated scanner tunnel audit'
+          )
+        })
+      })
+    })
+
+    describe('State Transition: Bagged', () => {
+      describe('State Transition: Bagged (Sorting Machine Trigger)', () => {
+        test('POST /api/v1/sorting-batches/tunnel-scan: automatically transitions parcels to Bagged when master bag capacity rollover occurs', async () => {
+          const sortingBatch = await app.prisma.sortingBatch.create({
+            data: {
+              code: 'SB-20261005-002',
+              facilityId: seedData.origBranch.id,
+              status: SortingBatchStatus.Active,
+              cutOffTime: new Date()
+            }
+          })
+
+          // Create an active Master Bag that is ALREADY at max capacity limit (e.g., 50 parcels or max weight)
+          // so the next scan instantly triggers bag rollover
+          const activeBag = await app.prisma.masterBag.create({
+            data: {
+              code: 'MB-20261005-FULL',
+              sortingBatchId: sortingBatch.id,
+              currentFacilityId: seedData.origBranch.id,
+              nextFacilityId: seedData.destBranch.id,
+              status: MasterBagStatus.Open,
+              totalParcels: 50 // Triggering max parcel limit rollover
+            }
+          })
+
+          const parcel = await createParcel(app, {
+            status: ParcelStatus.Offloaded,
+            originSectorId: seedData.origS01.id,
+            destinationSectorId: seedData.destS01.id,
+            originFacilityId: seedData.origBranch.id,
+            destinationFacilityId: seedData.destBranch.id,
+            currentFacilityId: seedData.origBranch.id
+          })
+
+          const response = await app.inject({
+            method: 'POST',
+            url: sortingBatches.tunnelScan(parcel.trackingNumber),
+            headers,
+            body: {
+              trackingNumber: parcel.trackingNumber
+            }
+          })
+
+          const body = response.json()
+
+          expect(response.statusCode).toBe(200)
+          expect(body.data.tunnelSensorStatus).toBe('SUCCESS')
+
+          const dbMasterBag = await app.prisma.masterBag.findUniqueOrThrow({
+            where: { id: activeBag.id }
+          })
+          expect(dbMasterBag.status).toBe(MasterBagStatus.Full)
+
+          const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+            where: { id: parcel.id },
+            include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+          })
+
+          expect(dbParcel.status).toBe(ParcelStatus.Bagged)
+        })
+
+        describe('State Transition: Bagged (Staff Trigger)', () => {
+          test('PATCH /api/v1/master-bags/:code/seal: successfully transitions consolidated parcels to Bagged when staff seals a Master Bag', async () => {
+            const sortingBatch = await app.prisma.sortingBatch.create({
+              data: {
+                code: 'SB-20261005-003',
+                facilityId: seedData.origBranch.id,
+                status: SortingBatchStatus.Active,
+                cutOffTime: new Date()
+              }
+            })
+
+            const masterBag = await app.prisma.masterBag.create({
+              data: {
+                code: 'MB-STAFF-001',
+                sortingBatchId: sortingBatch.id,
+                currentFacilityId: seedData.origBranch.id,
+                nextFacilityId: seedData.destBranch.id,
+                status: MasterBagStatus.Open
+              }
+            })
+
+            const parcel = await createParcel(app, {
+              status: ParcelStatus.Sorting,
+              masterBagId: masterBag.id,
+              originSectorId: seedData.origS01.id,
+              destinationSectorId: seedData.destS01.id,
+              originFacilityId: seedData.origBranch.id,
+              destinationFacilityId: seedData.destBranch.id,
+              currentFacilityId: seedData.origBranch.id
+            })
+
+            const response = await app.inject({
+              method: 'PATCH',
+              url: masterBags.seal(masterBag.code),
+              headers
+            })
+
+            expect(response.statusCode).toBe(200)
+
+            const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+              where: { id: parcel.id },
+              include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+            })
+
+            expect(dbParcel.status).toBe(ParcelStatus.Bagged)
+            expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.Bagged)
+          })
+        })
+      })
+    })
+
+    describe('State Transition: InCargo', () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/in-cargo: successfully transitions a Bagged parcel to InCargo', async () => {
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.Bagged,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id,
+          currentFacilityId: seedData.origBranch.id
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.inCargo(parcel.trackingNumber),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(200)
+        expect(body.message).toBe('Parcel loaded into cargo successfully.')
+        expect(body.data.status).toBe(ParcelStatus.InCargo)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id },
+          include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+        })
+
+        expect(dbParcel.status).toBe(ParcelStatus.InCargo)
+        expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.InCargo)
+      })
+
+      test('PATCH /api/v1/parcels/:trackingNumber/in-cargo: blocks invalid transition from illegal states', async () => {
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.Booked,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.inCargo(parcel.trackingNumber),
+          headers
+        })
+
+        expect(response.statusCode).toBeGreaterThanOrEqual(400)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id }
+        })
+        expect(dbParcel.status).toBe(ParcelStatus.Booked)
+      })
+    })
+
+    describe('State Transition: DroppedAtOriginHub', () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/dropped-at-origin-hub: successfully transitions a Booked parcel to DroppedAtOriginHub', async () => {
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.Booked,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.droppedAtOriginHub(parcel.trackingNumber),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(200)
+        expect(body.message).toBe('Parcel dropped at origin hub successfully.')
+        expect(body.data.status).toBe(ParcelStatus.DroppedAtOriginHub)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id },
+          include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+        })
+
+        expect(dbParcel.status).toBe(ParcelStatus.DroppedAtOriginHub)
+        expect(dbParcel.parcelLogs[0].status).toBe(
+          ParcelStatus.DroppedAtOriginHub
+        )
+      })
+
+      test('PATCH /api/v1/parcels/:trackingNumber/dropped-at-origin-hub: blocks invalid transition from illegal states', async () => {
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.Delivered,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.droppedAtOriginHub(parcel.trackingNumber),
+          headers
+        })
+
+        expect(response.statusCode).toBeGreaterThanOrEqual(400)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id }
+        })
+        expect(dbParcel.status).toBe(ParcelStatus.Delivered)
+      })
+    })
+
+    describe.only('State Transition: DepartedFromOriginHub ; Triggered By: Fleet Transport LineHaul Dispatch Endpoint', () => {
+      test('PATCH /api/v1/fleet-transports/:id/dispatch: successfully transitions InCargo parcels to DepartedFromOriginHub upon transport dispatch', async () => {
+        const { courier } = await createCourier(app, {
+          currentFacilityId: seedData.origBranch.id
+        })
+
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.InCargo,
+          originSectorId: seedData.origS01.id,
+          destinationSectorId: seedData.destS01.id,
+          originFacilityId: seedData.origBranch.id,
+          destinationFacilityId: seedData.destBranch.id,
+          currentFacilityId: seedData.origBranch.id
+        })
+
+        const profile = await app.prisma.vehicleProfile.create({
+          data: {
+            brand: 'Mitsubishi',
+            modelName: 'Canter',
+            variant: 'Truck',
+            maxWeightCapacityG: 3000000,
+            maxUsableVolumeCbm: 12.0,
+            allocationVolumeTarget: 0.8,
+            lengthMm: 6000,
+            widthMm: 2000,
+            heightMm: 2200,
+            type: VehicleType.Truck
+          }
+        })
+
+        const vehicle = await app.prisma.physicalVehicle.create({
+          data: {
+            vehicleProfileId: profile.id,
+            assignedFacilityId: seedData.origBranch.id,
+            plateNumber: 'TRK-9999'
+          }
+        })
+
+        const fleetTransport = await app.prisma.fleetTransport.create({
+          data: {
+            facilityId: seedData.origBranch.id,
+            vehicleId: vehicle.id,
+            courierId: courier.id,
+            scheduledFor: FleetTransportType.LineHaul,
+            scheduledTime: new Date()
+          }
+        })
+
+        // Link parcel to this fleet transport / dispatch action
+        // (Assuming your fleet transport dispatch service updates attached parcels or master bags)
+        await app.prisma.masterBag.updateMany({
+          where: { id: parcel.masterBagId ?? undefined },
+          data: { fleetTransportId: fleetTransport.id }
+        })
+
+        const masterBags = await app.prisma.masterBag.findMany()
+        console.log({ masterBags })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: fleetTransports.dispatch(fleetTransport.id),
+          headers
+        })
+
+        const body = response.json()
+        console.log(body)
+
+        expect(response.statusCode).toBe(200)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id },
+          include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+        })
+
+        expect(dbParcel.status).toBe(ParcelStatus.DepartedFromOriginHub)
+        expect(dbParcel.parcelLogs[0].status).toBe(
+          ParcelStatus.DepartedFromOriginHub
+        )
+      })
     })
   })
 

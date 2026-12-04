@@ -77,19 +77,22 @@ export async function createParcel(
     where: { id: destinationSectorId }
   })
 
-  // ==========================================
-  // CALCULATE DYNAMIC ROUTING & SORTING CODE
-  // ==========================================
-  const routingPipeline = await calculateRoutingPipeline(
-    fastify,
-    originId,
-    destinationId
-  )
+  const networkLegs = await fastify.prisma.networkLeg.findMany()
+  let routingPipeline: string = 'MG-LB-S01'
+  let sortingCode: string = 'MG-LB'
 
-  const sortingCode = generateSortingCode(
-    routingPipeline,
-    destinationSector.code
-  )
+  if (networkLegs.length) {
+    // ==========================================
+    // CALCULATE DYNAMIC ROUTING & SORTING CODE
+    // ==========================================
+    routingPipeline = await calculateRoutingPipeline(
+      fastify,
+      originId,
+      destinationId
+    )
+
+    sortingCode = generateSortingCode(routingPipeline, destinationSector.code)
+  }
 
   // Seed default Barangay for store/recipient foreign keys
   await fastify.prisma.region.upsert({
@@ -171,7 +174,7 @@ export async function createParcel(
     pipelineStatus,
     ...parcelOverrides
   } = overrides
-  const initialStatus = parcelOverrides.status || ParcelStatus.PendingPickup
+  const initialStatus = parcelOverrides.status || ParcelStatus.Booked
 
   const parcel = await fastify.prisma.parcel.create({
     data: {
@@ -326,10 +329,9 @@ function buildTrackingEventPayload(
         status,
         hubName: context.hubName
       }
-    case ParcelStatus.PendingPickup:
     case ParcelStatus.ReadyForPickup:
     default:
-      return { status: ParcelStatus.PendingPickup }
+      return { status: ParcelStatus.Booked }
   }
 }
 
@@ -342,9 +344,8 @@ async function seedParcelLogs(
   currentStatus: ParcelStatus,
   context: SeedParcelLogContext
 ) {
-  console.log({ currentStatus })
   const firstMileSequence: ParcelStatus[] = [
-    ParcelStatus.PendingPickup,
+    ParcelStatus.Booked,
     ParcelStatus.ReadyForPickup,
     ParcelStatus.PickedUp,
     ParcelStatus.ArrivedAtOriginHub,
@@ -371,19 +372,19 @@ async function seedParcelLogs(
     ...midMileSequence,
     ...lastMileSequence
   ]
-  console.log({ allStatuses })
   const targetIndex = allStatuses.indexOf(currentStatus)
 
   const statusesToLog =
     targetIndex !== -1
       ? allStatuses.slice(0, targetIndex + 1)
-      : [ParcelStatus.PendingPickup, currentStatus]
+      : [ParcelStatus.Booked, currentStatus]
 
-  if (!statusesToLog.includes(ParcelStatus.PendingPickup)) {
-    statusesToLog.unshift(ParcelStatus.PendingPickup)
+  if (!statusesToLog.includes(ParcelStatus.Booked)) {
+    statusesToLog.unshift(ParcelStatus.Booked)
   }
 
-  const baseTime = Date.now()
+  const now = Date.now()
+  const totalItems = statusesToLog.length
 
   await fastify.prisma.parcelLog.createMany({
     data: statusesToLog.map((status, index) => ({
@@ -392,7 +393,7 @@ async function seedParcelLogs(
       description: generateParcelEventDescription(
         buildTrackingEventPayload(status, context)
       ),
-      createdAt: new Date(baseTime + index * 1000)
+      createdAt: new Date(now - (totalItems - index) * 1000)
     }))
   })
 }

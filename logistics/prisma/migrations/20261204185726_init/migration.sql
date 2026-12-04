@@ -34,13 +34,13 @@ CREATE TYPE "MasterBagStatus" AS ENUM ('open', 'full', 'sealed', 'dispatched', '
 CREATE TYPE "SortingBatchStatus" AS ENUM ('scheduled', 'active', 'completed', 'cancelled');
 
 -- CreateEnum
-CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'dispatched', 'accumulating', 'completed', 'arrived', 'cancelled');
+CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'accumulating', 'completed', 'cancelled');
 
 -- CreateEnum
-CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'loading', 'dispatched', 'completed', 'arrived');
+CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'loading', 'completed', 'cancelled');
 
 -- CreateEnum
-CREATE TYPE "FleetTransportType" AS ENUM ('accumulation', 'line_haul', 'delivery', 'inbound', 'outbound');
+CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'line_haul', 'delivery');
 
 -- CreateEnum
 CREATE TYPE "PipelineStatus" AS ENUM ('incoming', 'arrived', 'departed');
@@ -144,13 +144,27 @@ CREATE TABLE "network_legs" (
 );
 
 -- CreateTable
+CREATE TABLE "transit_matrices" (
+    "id" SERIAL NOT NULL,
+    "origin_facility_id" INTEGER NOT NULL,
+    "destination_facility_id" INTEGER NOT NULL,
+    "routing_pipeline" TEXT NOT NULL,
+    "total_distance_mtr" INTEGER NOT NULL,
+    "total_transit_seconds" INTEGER NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "transit_matrices_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "fleet_transports" (
     "id" SERIAL NOT NULL,
     "facility_id" INTEGER NOT NULL,
     "courier_id" INTEGER,
     "vehicle_id" INTEGER NOT NULL,
     "network_leg_id" INTEGER,
-    "scheduledFor" "FleetTransportType" NOT NULL DEFAULT 'accumulation',
+    "scheduledFor" "FleetTransportType" NOT NULL DEFAULT 'manifest',
     "scheduled_time" TIMESTAMP(3) NOT NULL,
     "route" JSONB,
     "dispatched_at" TIMESTAMP(3),
@@ -279,7 +293,6 @@ CREATE TABLE "courier_logs" (
     "courier_id" INTEGER NOT NULL,
     "status" "CourierStatus" NOT NULL DEFAULT 'available',
     "loggedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "courier_logs_pkey" PRIMARY KEY ("id")
 );
@@ -515,6 +528,9 @@ CREATE UNIQUE INDEX "sectors_code_key" ON "sectors"("code");
 CREATE UNIQUE INDEX "facility_schedules_facility_id_key" ON "facility_schedules"("facility_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "transit_matrices_origin_facility_id_destination_facility_id_key" ON "transit_matrices"("origin_facility_id", "destination_facility_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "master_bags_code_key" ON "master_bags"("code");
 
 -- CreateIndex
@@ -594,6 +610,12 @@ ALTER TABLE "network_legs" ADD CONSTRAINT "network_legs_source_facility_id_fkey"
 
 -- AddForeignKey
 ALTER TABLE "network_legs" ADD CONSTRAINT "network_legs_destination_facility_id_fkey" FOREIGN KEY ("destination_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "transit_matrices" ADD CONSTRAINT "transit_matrices_origin_facility_id_fkey" FOREIGN KEY ("origin_facility_id") REFERENCES "facilities"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "transit_matrices" ADD CONSTRAINT "transit_matrices_destination_facility_id_fkey" FOREIGN KEY ("destination_facility_id") REFERENCES "facilities"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "fleet_transports" ADD CONSTRAINT "fleet_transports_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

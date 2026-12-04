@@ -16,6 +16,7 @@ import {
   type UpdateSortingBatchBody
 } from '../schemas/sorting-batch.schema.js'
 import { generateSortingBatchEventDescription } from '../states/sorting-batch.state.js'
+import { getNextFacility } from '#modules/routing/service.js'
 
 const MAX_BAG_WEIGHT_G = 30000 // 30kg limit
 const MAX_BAG_VOLUME_CBM = 0.03 // 30ltr limit
@@ -147,6 +148,7 @@ export async function tunnelScanSortingBatch(
     where: { trackingNumber },
     include: { destinationFacility: true }
   })
+
   if (!parcel.currentFacilityId) {
     throw new Error("Parcel doesn't have a current facility.")
   }
@@ -156,22 +158,13 @@ export async function tunnelScanSortingBatch(
     where: { id: currentFacilityId }
   })
 
-  const routingPipelineSegments = parcel.routingPipelineCache.split(' > ')
-  const currentIdx = routingPipelineSegments.indexOf(facility.code)
-  const nextFacilityCode =
-    currentIdx !== -1 && currentIdx < routingPipelineSegments.length - 1
-      ? routingPipelineSegments[currentIdx + 1]
-      : null
-
-  if (!nextFacilityCode) {
-    throw new Error('Failed to identify next facility.')
-  }
-
-  const nextFacility = await fastify.prisma.facility.findFirst({
-    where: { code: nextFacilityCode }
-  })
+  const nextFacility = await getNextFacility(
+    fastify,
+    facility.code,
+    parcel.routingPipeline
+  )
   if (!nextFacility) {
-    throw new Error("Next Facility doesn't exist.")
+    throw new Error('Failed to identify or find next facility.')
   }
 
   // Slight realistic jitter (between -5% and +5%) to declared specs
@@ -207,7 +200,6 @@ export async function tunnelScanSortingBatch(
       if (initialActiveBag.status !== MasterBagStatus.Open) {
         throw new Error('Active Master Bag cannot transition to Full.')
       }
-
       await tx.masterBag.update({
         where: { id: initialActiveBag.id },
         data: { status: MasterBagStatus.Full }
@@ -227,13 +219,14 @@ export async function tunnelScanSortingBatch(
         where: { masterBagId: initialActiveBag.id },
         select: { id: true }
       })
-
       const parcelIds = fullBagParcels.map((p) => p.id)
+
       if (parcelIds.length > 0) {
         await tx.parcel.updateMany({
           where: { id: { in: parcelIds } },
           data: { status: ParcelStatus.Bagged }
         })
+
         await tx.parcelLog.createMany({
           data: parcelIds.map((parcelId) => ({
             parcelId,
@@ -253,7 +246,6 @@ export async function tunnelScanSortingBatch(
           nextFacilityId: nextFacility.id
         }
       })
-
       targetMasterBagId = newMasterBag.id
     }
 
@@ -301,6 +293,23 @@ export async function tunnelScanSortingBatch(
       }
     })
 
+    await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Bagged
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        status: ParcelStatus.Bagged,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Bagged
+        })
+      }
+    })
+
     return auditLog
   })
 
@@ -309,7 +318,7 @@ export async function tunnelScanSortingBatch(
     hardwareMessage: `Parcel routed to Chute for facility: ${nextFacility.name || 'Main Hub'}`,
     data: {
       auditedParcel,
-      nextFacilityCode
+      nextFacility
     }
   }
 }

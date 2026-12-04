@@ -5,8 +5,29 @@ import {
   ShippingServiceType,
   UserRole
 } from '@prisma/client'
-import { createParcel } from '../domain/parcel.service.js'
-import { CreateParcelBody } from '../dto/parcel.dto.js'
+import {
+  arrivedAtDestinationHubParcel,
+  arrivedAtHubParcel,
+  baggedParcel,
+  createParcel,
+  deliveredParcel,
+  departedFromHubParcel,
+  departedFromOriginHubParcel,
+  droppedAtOriginHubParcel,
+  failedDeliveryParcel,
+  inCargoParcel,
+  offloadedParcel,
+  outForDeliveryParcel,
+  pickedUpParcel,
+  readyForPickupParcel,
+  rejectedParcel
+} from '../domain/parcel.service.js'
+import {
+  CreateParcelBody,
+  FailedDeliveryBody,
+  ParcelTrackingParams,
+  RejectedBody
+} from '../dto/parcel.dto.js'
 
 export async function createParcelController(
   req: FastifyRequest<{ Body: CreateParcelBody }>,
@@ -57,5 +78,162 @@ export async function createParcelController(
   return rep.code(201).send({
     message: 'Parcel created successfully.',
     data
+  })
+}
+
+export async function readyForPickupParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel marked as ready for pickup successfully.',
+    data: await readyForPickupParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function pickedUpParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel picked up successfully.',
+    data: await pickedUpParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function droppedAtOriginHubParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel dropped at origin hub successfully.',
+    data: await droppedAtOriginHubParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function departedFromOriginHubParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel departed from origin hub successfully.',
+    data: await departedFromOriginHubParcel(
+      req.server,
+      req.params.trackingNumber
+    )
+  })
+}
+
+export async function arrivedAtHubParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel arrived at hub successfully.',
+    data: await arrivedAtHubParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function offloadedParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel offloaded successfully.',
+    data: await offloadedParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function baggedParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel bagged successfully.',
+    data: await baggedParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function inCargoParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel loaded into cargo successfully.',
+    data: await inCargoParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function departedFromHubParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel departed from hub successfully.',
+    data: await departedFromHubParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function arrivedAtDestinationHubParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel arrived at destination hub successfully.',
+    data: await arrivedAtDestinationHubParcel(
+      req.server,
+      req.params.trackingNumber
+    )
+  })
+}
+
+export async function outForDeliveryParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel is now out for delivery.',
+    data: await outForDeliveryParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function deliveredParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel delivered successfully.',
+    data: await deliveredParcel(req.server, req.params.trackingNumber)
+  })
+}
+
+export async function failedDeliveryParcelHandler(
+  req: FastifyRequest<{
+    Params: ParcelTrackingParams
+    Body: FailedDeliveryBody
+  }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel delivery attempt marked as failed.',
+    data: await failedDeliveryParcel(
+      req.server,
+      req.params.trackingNumber,
+      req.body.reason
+    )
+  })
+}
+
+export async function rejectedParcelHandler(
+  req: FastifyRequest<{ Params: ParcelTrackingParams; Body: RejectedBody }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel marked as rejected successfully.',
+    data: await rejectedParcel(
+      req.server,
+      req.params.trackingNumber,
+      req.body.reason
+    )
   })
 }

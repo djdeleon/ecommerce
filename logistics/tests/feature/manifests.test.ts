@@ -10,26 +10,27 @@ import {
   PipelineStatus,
   UserRole,
   PhysicalVehicleStatus,
-  VehicleType
+  VehicleType,
+  Facility,
+  Sector,
+  PhysicalVehicle
 } from '@prisma/client'
 import { createUser } from '#factory/user.factory.js'
-import { seedMasterInfrustructure } from '../../prisma/seeders/tests/master-infrastructure-tests.seed.js'
 import { createManifest } from '#factory/manifest.factory.js'
 import { manifests } from '#modules/manifests/paths.js'
-import { adminParcels } from '#modules/parcels/paths.js'
 import { createFacility } from '#factory/facility.factory.js'
 import { createSector } from '#factory/sector.factory.js'
 import { createCourier } from '#factory'
 
 describe('Manifest Domain', async () => {
   let app: FastifyInstance
-  let facility: any
-  let sector: any
-  let vehicle: any
-  let headers: {}
+  let facility: Facility
+  let sector: Sector
+  let vehicle: PhysicalVehicle
+  let headers: Record<string, string> = {}
 
   beforeEach(async () => {
-    app = (globalThis as any).app as FastifyInstance
+    app = globalThis.app
 
     facility = await createFacility(app, {
       name: 'Manila Sorting Gateway',
@@ -67,7 +68,7 @@ describe('Manifest Domain', async () => {
       }
     })
     // Barangay
-    const origBrgy = await app.prisma.barangay.create({
+    await app.prisma.barangay.create({
       data: {
         id: '1380601148',
         name: 'Barangay 148',
@@ -186,7 +187,6 @@ describe('Manifest Domain', async () => {
     })
 
     test('POST /manifests (Store): successfully creates a manifest, schedules transport, and links parcels', async () => {
-      // Create a dummy ready_for_pickup parcel
       const trackingNumberRel = await app.prisma.trackingNumber.create({
         data: { number: `TRK-${Date.now()}` }
       })
@@ -203,8 +203,8 @@ describe('Manifest Domain', async () => {
           originSectorId: sector.id,
           destinationSectorId: sector.id,
           originFacilityId: facility.id,
-          sortingCodeCache: 'CACHE-01',
-          routingPipelineCache: 'PIPELINE-01',
+          sortingCode: 'CACHE-01',
+          routingPipeline: 'PIPELINE-01',
           recipientName: 'Juan Dela Cruz',
           recipientPhone: '09171234567',
           recipientAddress: '123 Test St',
@@ -447,7 +447,7 @@ describe('Manifest Domain', async () => {
             parcelAmount: 2
           },
           manifestOverrides: { status: ManifestStatus.Scheduled },
-          courierScheduleOverrides: { courierId: null }
+          fleetTransportOverrides: { courierId: null }
         })
 
         const response = await app.inject({
@@ -768,300 +768,6 @@ describe('Manifest Domain', async () => {
         })
         expect(dbManifest.status).toBe(ManifestStatus.Completed)
       })
-    })
-
-    test.skip('Full Happy Path Lifecycle: Scheduled -> Dispatched -> Accumulating -> Completed -> Arrived', async () => {
-      // 1. Create initial manifest in 'Scheduled' status with attached parcels
-      const { manifest, parcelIds } = await createManifest(app, {
-        parcelOverrides: {
-          parcelAmount: 1
-        },
-        manifestOverrides: { status: ManifestStatus.Scheduled }
-      })
-
-      // --- STEP 1: Scheduled -> Dispatched ---
-      const dispatchRes = await app.inject({
-        method: 'POST',
-        url: `/manifests/${manifest.code}/dispatch`,
-        headers
-      })
-      expect(dispatchRes.statusCode).toBe(200)
-      expect(dispatchRes.json().data.status).toBe(ManifestStatus.Dispatched)
-
-      // Verify parcel status cascaded to DepartedFromOriginHub
-      let parcelCheck = await app.prisma.parcel.findUnique({
-        where: { id: parcelIds[0] }
-      })
-      expect(parcelCheck?.status).toBe(ParcelStatus.DepartedFromOriginHub)
-
-      // --- STEP 2: Dispatched -> Accumulating ---
-      const accumulateRes = await app.inject({
-        method: 'POST',
-        url: `/manifests/${manifest.code}/accumulate`,
-        headers
-      })
-      expect(accumulateRes.statusCode).toBe(200)
-      expect(accumulateRes.json().data.status).toBe(ManifestStatus.Accumulating)
-
-      // --- STEP 3: Accumulating -> Completed ---
-      const completeRes = await app.inject({
-        method: 'POST',
-        url: `/manifests/${manifest.code}/complete`,
-        headers
-      })
-      expect(completeRes.statusCode).toBe(200)
-      expect(completeRes.json().data.status).toBe(ManifestStatus.Completed)
-
-      // Verify parcels advanced to ArrivedAtDestinationHub
-      parcelCheck = await app.prisma.parcel.findUnique({
-        where: { id: parcelIds[0] }
-      })
-      expect(parcelCheck?.status).toBe(ParcelStatus.ArrivedAtDestinationHub)
-
-      // --- STEP 4: Completed -> Arrived (Terminal Arrival) ---
-      const arriveRes = await app.inject({
-        method: 'POST',
-        url: `/manifests/${manifest.code}/arrive`,
-        headers
-      })
-      expect(arriveRes.statusCode).toBe(200)
-      expect(arriveRes.json().data.status).toBe(ManifestStatus.Arrived)
-
-      // Verify ManifestLog history has all 4 state transition records
-      const logs = await app.prisma.manifestLog.findMany({
-        where: { manifestId: manifest.id },
-        orderBy: { recordedAt: 'asc' }
-      })
-      expect(logs.length).toBeGreaterThanOrEqual(4)
-    })
-
-    test.skip('Negative Guard Rail: Blocks illegal state transitions', async () => {
-      // Create a manifest in 'Scheduled' status
-      const { manifest } = await createManifest(app, {
-        parcelOverrides: {
-          parcelAmount: 1
-        },
-        manifestOverrides: { status: ManifestStatus.Scheduled }
-      })
-
-      // Attempt an illegal jump: Scheduled -> Completed (Should fail/throw error)
-      const illegalRes = await app.inject({
-        method: 'POST',
-        url: `/manifests/${manifest.code}/complete`,
-        headers
-      })
-
-      expect(illegalRes.statusCode).toBeGreaterThanOrEqual(400)
-    })
-  })
-
-  // TODO: GeoFencing
-  test.skip('a scheduled manifest is automatically dispatched by scanning the Manifest Code', async () => {
-    await seedMasterInfrustructure(app)
-
-    const result = await createManifest(app)
-
-    const { token } = await createUser(app, UserRole.Manager, {
-      assignedFacilityId: result.fleetTransport.facilityId
-    })
-
-    const response = await app.inject({
-      method: 'PATCH',
-      url: manifests.dispatch(result.manifest.code),
-      headers: {
-        authorization: `Bearer ${token}`
-      }
-    })
-
-    const body = response.json()
-    const data = (body.data as Manifest) ?? body
-
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Manifest dispatched.')
-    expect(data.status).toBe(ManifestStatus.Accumulating)
-
-    const fleetTransport = await app.prisma.fleetTransport.findUniqueOrThrow({
-      where: { id: data.fleetTransportId }
-    })
-    if (!fleetTransport.courierId) {
-      throw new Error(
-        'Cannot dispatch manifest: No courier assigned to this schedule.'
-      )
-    }
-    const assignedCourierId = fleetTransport.courierId
-
-    const courierLog = await app.prisma.courierLog.findFirstOrThrow({
-      where: { courierId: assignedCourierId }
-    })
-    expect(courierLog).toBeDefined()
-  })
-
-  test.skip('an assigned courier can pick up and scan the parcel tracking number in the accumulation process', async () => {
-    await seedMasterInfrustructure(app)
-
-    const result = await createManifest(app)
-
-    const parcelList = await app.prisma.parcel.findMany({
-      where: { id: { in: result.parcelIds } }
-    })
-    const manifestedParcel = parcelList[0]
-
-    const response = await app.inject({
-      method: 'PATCH',
-      url: adminParcels.pickedUp(manifestedParcel.trackingNumber)
-    })
-
-    const body = response.json()
-    const data = body.data ?? body
-
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Parcel is picked up successfully.')
-    expect(data.status).toBe(ParcelStatus.PickedUp)
-
-    const parcelLog = await app.prisma.parcelLog.findFirst({
-      where: {
-        parcelId: manifestedParcel.id,
-        status: ParcelStatus.PickedUp
-      },
-      orderBy: { createdAt: 'desc' }
-    })
-    expect(parcelLog).toBeDefined()
-    expect(parcelLog?.parcelId).toBe(manifestedParcel.id)
-    expect(parcelLog?.status).toBe(ParcelStatus.PickedUp)
-    expect(parcelLog?.description).toBeDefined()
-
-    if (!manifestedParcel.manifestId) {
-      return
-    }
-    const manifestId = manifestedParcel.manifestId
-    const manifest = await app.prisma.manifest.findUniqueOrThrow({
-      where: { id: manifestId },
-      include: {
-        parcels: {
-          where: { status: ParcelStatus.ReadyForPickup }
-        }
-      }
-    })
-    const parcelsRemaining = manifest.parcels.length
-    expect(parcelsRemaining).toBe(2) // 3 ReadyForPickup Parcels are created in the manifest factory
-  })
-
-  test.skip('accumulation process can be completed', async () => {
-    await seedMasterInfrustructure(app)
-
-    const result = await createManifest(app, {
-      parcelOverrides: { status: ParcelStatus.PickedUp }
-    })
-
-    const { token } = await createUser(app, UserRole.Manager, {
-      assignedFacilityId: result.fleetTransport.facilityId
-    })
-
-    const response = await app.inject({
-      method: 'PATCH',
-      url: manifests.complete(result.manifest.code),
-      headers: {
-        authorization: `Bearer ${token}`
-      }
-    })
-
-    const body = response.json()
-    const data = (body.data as Manifest) ?? body
-
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Manifest completed.')
-    expect(data.status).toBe(ManifestStatus.Completed)
-
-    const fleetTransport = await app.prisma.fleetTransport.findUniqueOrThrow({
-      where: { id: data.fleetTransportId }
-    })
-    if (!fleetTransport.courierId) {
-      throw new Error(
-        'Cannot dispatch manifest: No courier assigned to this schedule.'
-      )
-    }
-
-    const manifestLog = await app.prisma.manifestLog.findFirstOrThrow({
-      where: { manifestId: data.id },
-      orderBy: { createdAt: 'desc' }
-    })
-    expect(manifestLog).toBeDefined()
-    expect(manifestLog?.status).toBe(ManifestStatus.Completed)
-  })
-
-  // TODO: GeoFencing
-  test.skip('manifested parcels can be set to arrived', async () => {
-    await seedMasterInfrustructure(app)
-
-    const facilityId = (
-      await app.prisma.facility.findFirstOrThrow({
-        where: { code: 'DC-PAR-01' }
-      })
-    ).id
-
-    const result = await createManifest(app, {
-      parcelOverrides: { status: ParcelStatus.PickedUp },
-      manifestOverrides: { status: ManifestStatus.Completed }
-    })
-
-    const { token } = await createUser(app, UserRole.Manager, {
-      assignedFacilityId: facilityId
-    })
-
-    const response = await app.inject({
-      method: 'PATCH',
-      url: manifests.arrive(result.manifest.code),
-      headers: {
-        authorization: `Bearer ${token}`
-      }
-    })
-
-    const body = response.json()
-    const data = (body.data as Manifest) ?? body
-
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Manifested Parcels arrived.')
-    expect(data.status).toBe(ManifestStatus.Arrived)
-
-    const fleetTransport = await app.prisma.fleetTransport.findUniqueOrThrow({
-      where: { id: data.fleetTransportId }
-    })
-    if (!fleetTransport.courierId) {
-      throw new Error(
-        'Cannot dispatch manifest: No courier assigned to this schedule.'
-      )
-    }
-    const assignedCourierId = fleetTransport.courierId
-
-    const courierLog = await app.prisma.courierLog.findFirstOrThrow({
-      where: { courierId: assignedCourierId },
-      orderBy: { createdAt: 'desc' }
-    })
-    expect(courierLog).toBeDefined()
-    expect(courierLog?.status).toBe(CourierStatus.Available)
-
-    const manifestLog = await app.prisma.manifestLog.findFirstOrThrow({
-      where: { manifestId: data.id },
-      orderBy: { createdAt: 'desc' }
-    })
-    expect(manifestLog).toBeDefined()
-    expect(manifestLog?.status).toBe(ManifestStatus.Arrived)
-
-    const parcels = await app.prisma.parcel.updateManyAndReturn({
-      where: { manifestId: data.id },
-      data: { status: ParcelStatus.ArrivedAtOriginHub }
-    })
-    const parcelIds = parcels.map((p) => p.id)
-
-    const parcelLogs = await app.prisma.parcelLog.findMany({
-      where: {
-        parcelId: { in: parcelIds },
-        status: ParcelStatus.ArrivedAtOriginHub
-      }
-    })
-
-    parcelLogs.forEach((log) => {
-      expect(log.status).toBe(ParcelStatus.ArrivedAtOriginHub)
     })
   })
 })
