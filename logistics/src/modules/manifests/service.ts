@@ -7,7 +7,10 @@ import {
   PipelineStatus
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
-import { assertTransition } from './state-machine.js'
+import {
+  assertTransition,
+  generateManifestEventDescription
+} from './state-machine.js'
 import { CreateManifestBody, UpdateManifestBody } from './schema.js'
 
 export async function generateManifestCode(
@@ -47,6 +50,7 @@ async function updateAndLogManifest(
     data: {
       manifestId,
       status: newStatus,
+      description: generateManifestEventDescription({ status: newStatus }),
       recordedAt: new Date()
     }
   })
@@ -197,6 +201,9 @@ export async function createManifest(
       data: {
         manifestId: manifest.id,
         status: ManifestStatus.Scheduled,
+        description: generateManifestEventDescription({
+          status: ManifestStatus.Scheduled
+        }),
         recordedAt: new Date()
       }
     })
@@ -272,7 +279,7 @@ export async function updateManifest(
 }
 
 export async function dispatchManifest(fastify: FastifyInstance, code: string) {
-  // 1. State Machine Validation
+  // State Machine Validation
   const manifest = await fastify.prisma.manifest.findUniqueOrThrow({
     where: { code },
     include: { parcels: true, fleetTransport: true }
@@ -281,14 +288,14 @@ export async function dispatchManifest(fastify: FastifyInstance, code: string) {
   assertTransition(manifest.status, ManifestStatus.Dispatched, manifest.code)
 
   return await fastify.prisma.$transaction(async (tx) => {
-    // 2. Update the Entity
+    // Update the Entity
     const updatedManifest = await updateAndLogManifest(
       tx,
       manifest.id,
       ManifestStatus.Dispatched
     )
 
-    // 4. Handle State Machine Side Effects
+    // Handle State Machine Side Effects
     if (manifest.fleetTransportId) {
       await tx.fleetTransport.update({
         where: { id: manifest.fleetTransportId },

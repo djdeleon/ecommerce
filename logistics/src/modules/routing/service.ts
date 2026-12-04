@@ -134,18 +134,37 @@ export async function getInterRootNetworkPath(
   return routePath
 }
 
-export function getNextFacility(
+export async function getNextFacilityCode(
   currentFacilityCode: string,
   routingPipeline: string
-): string {
+): Promise<string | null> {
   const stops = routingPipeline.split(' > ')
   const currentIndex = stops.indexOf(currentFacilityCode)
 
   if (currentIndex === -1 || currentIndex >= stops.length - 1) {
-    return 'FINAL-DESTINATION'
+    return null
   }
 
-  return `${stops[currentIndex]} > ${stops[currentIndex + 1]}`
+  return stops[currentIndex + 1]
+}
+
+export async function getNextFacility(
+  fastify: FastifyInstance,
+  currentFacilityCode: string,
+  routingPipeline: string
+) {
+  const nextCode = await getNextFacilityCode(
+    currentFacilityCode,
+    routingPipeline
+  )
+
+  if (!nextCode) {
+    return null
+  }
+
+  return await fastify.prisma.facility.findFirst({
+    where: { code: nextCode }
+  })
 }
 
 export async function calculateRoutingPipeline(

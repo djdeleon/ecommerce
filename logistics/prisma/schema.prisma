@@ -112,23 +112,20 @@ enum SortingBatchStatus {
 
 enum ManifestStatus {
   Scheduled    @map("scheduled")
-  Dispatched   @map("dispatched")
   Accumulating @map("accumulating")
   Completed    @map("completed")
-  Arrived      @map("arrived")
   Cancelled    @map("cancelled")
 }
 
 enum DeliveryStatus {
   Scheduled    @map("scheduled")
   Loading      @map("loading")
-  Dispatched   @map("dispatched")
   Completed    @map("completed")
-  Arrived      @map("arrived")
+  Cancelled    @map("cancelled")
 }
 
 enum FleetTransportType {
-  Accumulation @map("accumulation")
+  Manifest     @map("manifest")
   LineHaul     @map("line_haul")
   Delivery     @map("delivery")
 }
@@ -245,6 +242,8 @@ model Facility {
   parcelLogs             ParcelLog[]
   routingPipelines       ParcelFacilityPipeline[]
   fleetTransports        FleetTransport[]
+  matrixSourceLegs       TransitMatrix[]      @relation("MatrixSourceRoot")
+  matrixSestinationLegs  TransitMatrix[]      @relation("MatrixDestinationRoot")
 
   @@map("facilities")
 }
@@ -292,6 +291,26 @@ model NetworkLeg {
   @@map("network_legs")
 }
 
+model TransitMatrix {
+  id                    Int                   @id @default(autoincrement())
+  
+  originFacilityId      Int                   @map("origin_facility_id")
+  originFacility        Facility              @relation("MatrixSourceRoot", fields: [originFacilityId], references: [id], onDelete: Cascade)
+
+  destinationFacilityId Int                   @map("destination_facility_id")
+  destinationFacility   Facility              @relation("MatrixDestinationRoot", fields: [destinationFacilityId], references: [id], onDelete: Cascade)
+
+  routingPipeline       String                @map("routing_pipeline") // e.g., "BR-PGA-01 > DC-LPA-01 > GW-MNL-02 > GW-SFD-01 > BR-PRC-01"
+  totalDistanceMtr      Int                   @map("total_distance_mtr")
+  totalTransitSeconds   Int                   @map("total_transit_seconds")
+  
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+
+  @@unique([originFacilityId, destinationFacilityId])
+  @@map("transit_matrices")
+}
+
 model FleetTransport {
   id                     Int                  @id @default(autoincrement())
 
@@ -307,7 +326,7 @@ model FleetTransport {
   networkLegId           Int?                 @map("network_leg_id")
   networkLeg             NetworkLeg?          @relation(fields: [networkLegId], references: [id], onDelete: Cascade)
 
-  scheduledFor           FleetTransportType   @default(Accumulation)
+  scheduledFor           FleetTransportType   @default(Manifest)
   scheduledTime          DateTime             @map("scheduled_time")
 
   route                  Json?
@@ -507,8 +526,6 @@ model CourierLog {
 
   loggedAt               DateTime             @default(now()) @map("loggedAt")
 
-  createdAt              DateTime             @default(now()) @map("created_at")
-  
   @@map("courier_logs")
 }
 

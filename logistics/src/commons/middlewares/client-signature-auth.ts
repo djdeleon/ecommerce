@@ -2,7 +2,7 @@ import { calculateDigest, decryptSecret } from '#commons/utils/crypto.js'
 import { FastifyReply, FastifyRequest } from 'fastify'
 import crypto from 'crypto'
 
-export default async function parcelAuth(
+export default async function clientSignatureAuth(
   req: FastifyRequest,
   rep: FastifyReply
 ) {
