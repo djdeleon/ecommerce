@@ -1128,6 +1128,10 @@ describe('First Mile Phase', () => {
       /**
        * Parcel Creation (Ecommerce CourierPickup)
        */
+      const ecommercePayload = {
+        externalOrderId: 'LRVL-123-ABC'
+      }
+
       const parcel = await createParcel(app, {
         originFacilityId: par.id,
         destinationFacilityId: mar.id,

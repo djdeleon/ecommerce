@@ -37,7 +37,7 @@ CREATE TYPE "SortingBatchStatus" AS ENUM ('scheduled', 'active', 'completed', 'c
 CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'accumulating', 'completed', 'cancelled');
 
 -- CreateEnum
-CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'loading', 'completed', 'cancelled');
+CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'distributing', 'completed', 'cancelled');
 
 -- CreateEnum
 CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'line_haul', 'delivery');
@@ -250,7 +250,7 @@ CREATE TABLE "deliveries" (
 
 -- CreateTable
 CREATE TABLE "delivery_logs" (
-    "id" BIGSERIAL NOT NULL,
+    "id" SERIAL NOT NULL,
     "delivery_id" INTEGER NOT NULL,
     "status" "DeliveryStatus" NOT NULL DEFAULT 'scheduled',
     "recorded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -289,7 +289,7 @@ CREATE TABLE "couriers" (
 
 -- CreateTable
 CREATE TABLE "courier_logs" (
-    "id" BIGSERIAL NOT NULL,
+    "id" SERIAL NOT NULL,
     "courier_id" INTEGER NOT NULL,
     "status" "CourierStatus" NOT NULL DEFAULT 'available',
     "loggedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

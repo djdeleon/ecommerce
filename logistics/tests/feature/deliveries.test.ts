@@ -1,342 +1,509 @@
 import { FastifyInstance } from 'fastify'
-import { beforeAll, describe, expect, test } from 'vitest'
-import { seedMasterInfrustructure } from '../../prisma/seeders/tests/master-infrastructure-tests.seed.js'
-import { createParcel } from '#factory/parcel.factory.js'
+import { beforeEach, describe, expect, test } from 'vitest'
 import {
-  Courier,
-  CourierStatus,
-  Delivery,
+  FacilityType,
   DeliveryStatus,
-  ShipmentStatus,
-  UserRole
+  ParcelStatus,
+  UserRole,
+  PhysicalVehicleStatus,
+  VehicleType,
+  Facility,
+  Sector,
+  PhysicalVehicle
 } from '@prisma/client'
 import { createUser } from '#factory/user.factory.js'
-import { createDelivery } from '#factory/delivery.factory.js'
+import { createFacility } from '#factory/facility.factory.js'
+import { createSector } from '#factory/sector.factory.js'
+import { createCourier, createParcel } from '#factory'
 import { deliveries } from '#modules/deliveries/paths.js'
-import { parcels } from '#modules/parcels/paths.js'
+import { createDelivery } from '#factory/delivery.factory.js'
 
-describe('Distribution Phase (Delivery - Last Mile)', () => {
+describe('Delivery Domain', async () => {
   let app: FastifyInstance
+  let facility: Facility
+  let sector: Sector
+  let vehicle: PhysicalVehicle
+  let headers: Record<string, string> = {}
 
-  beforeAll(async () => {
-    app = (globalThis as any).app as FastifyInstance
-  })
+  beforeEach(async () => {
+    app = globalThis.app
 
-  test('a delivery has its own dashboard UI', async () => {
-    await seedMasterInfrustructure(app)
-
-    const facility = await app.prisma.facility.findFirstOrThrow({
-      where: { code: 'BR-MAR-01' },
-      include: {
-        sectors: true,
-        vehicles: true
-      }
+    facility = await createFacility(app, {
+      name: 'Manila Local Branch',
+      code: 'BR-MNL-01',
+      address: 'Manila, Philippines',
+      type: FacilityType.LocalBranch,
+      longitude: 120.981105,
+      latitude: 14.590152,
+      parentId: null
     })
-    const selectedSector = facility.sectors[0]
 
-    for (let i = 0; i < 3; i++) {
-      await createParcel(app, {
-        originSectorId: selectedSector.id,
-        destinationSectorId: selectedSector.id,
-        currentFacilityId: facility.id,
-        status: ShipmentStatus.ArrivedAtDestinationHub,
-        weightGrams: 3000
-      })
-    }
-
-    const { token } = await createUser(app, UserRole.Manager, {
+    const { token: managerToken } = await createUser(app, UserRole.Manager, {
       assignedFacilityId: facility.id
     })
+    headers = { authorization: `Bearer ${managerToken}` }
 
-    const response = await app.inject({
-      method: 'GET',
-      url: deliveries.index,
-      headers: {
-        authorization: `Bearer ${token}`
+    // Hierarchical PH Address
+    await app.prisma.region.create({
+      data: {
+        id: '1300000000',
+        name: 'National Capital Region (NCR)',
+        code: 'NCR'
       }
     })
 
-    expect(response.statusCode).toBe(200)
-
-    const body = response.json()
-    expect(body.message).toBe('Deliveries retrieved.')
-
-    const data = body.data
-
-    expect(data.facility).toBeDefined()
-    expect(data.facility.id).toBe(facility.id)
-    expect(data.facility.name).toBe(facility.name)
-    expect(data.facility.code).toBe(facility.code)
-
-    expect(Array.isArray(data.availableVehicles)).toBe(true)
-    expect(data.availableVehicles.length).toBeGreaterThan(0)
-
-    expect(Array.isArray(data.queue)).toBe(true)
-    expect(Array.isArray(data.pendingParcels)).toBe(true)
-    expect(data.pendingParcels.length).toBe(3)
-  })
-
-  test('a manager can setup the Distribution Phase last-mile', async () => {
-    await seedMasterInfrustructure(app)
-
-    const {
-      id: facilityId,
-      sectors,
-      vehicles,
-      users: couriers
-    } = await app.prisma.facility.findFirstOrThrow({
-      where: { code: 'BR-MAR-01' },
-      include: {
-        sectors: true,
-        vehicles: true,
-        users: {
-          where: { role: UserRole.Courier },
-          include: { courier: true }
-        }
+    const city = await app.prisma.city.create({
+      data: {
+        id: '1380600000',
+        name: 'City of Manila',
+        code: 'MNL',
+        provinceId: null
       }
     })
-    const selectedSector = sectors[0]
-    const selectedVehicle = vehicles[0]
-    const selectedCourier = couriers[0].courier as Courier
 
-    const { token } = await createUser(app, UserRole.Manager, {
-      assignedFacilityId: facilityId
+    await app.prisma.barangay.create({
+      data: {
+        id: '1380601148',
+        name: 'Barangay 148',
+        code: 'NCR-MTR-MNL-148',
+        cityId: city.id
+      }
     })
 
-    for (let i = 0; i < 3; i++) {
-      await createParcel(app, {
-        originSectorId: selectedSector.id,
-        destinationSectorId: selectedSector.id,
-        currentFacilityId: facilityId,
-        status: ShipmentStatus.ArrivedAtDestinationHub,
-        weightGrams: 300000
-      })
-    }
-
-    const parcels = await app.prisma.parcel.findMany()
-    const parcelIds = parcels.map((p) => p.id)
-
-    await createUser(app, UserRole.Manager, {
-      assignedFacilityId: facilityId
-    })
-
-    const payload = {
-      sectorId: selectedSector.id,
-      courierId: selectedCourier.id,
-      vehicleId: selectedVehicle.id,
-      currentWeightGrams: 21000,
-      currentVolumeCbm: 0.15,
-      parcelIds,
-      scheduledTime: '2026-10-21T08:00:00.000Z'
-    }
-
-    const response = await app.inject({
-      method: 'POST',
-      url: deliveries.store,
-      headers: {
-        authorization: `Bearer ${token}`
+    sector = await createSector(app, {
+      code: 'NCR-MTR-MNL-S01',
+      zone: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [120.997335, 14.618191],
+            [120.996161, 14.620762],
+            [120.993822, 14.622563],
+            [120.992624, 14.623468],
+            [120.990515, 14.625138],
+            [120.993059, 14.635933],
+            [120.997335, 14.618191]
+          ]
+        ]
       },
-      body: payload
+      barangayIds: ['1380601148'],
+      facilityId: facility.id
     })
 
-    const body = response.json()
-    const data = body.data ?? body
+    const vehicleProfile = await app.prisma.vehicleProfile.create({
+      data: {
+        brand: 'Mitsubishi',
+        modelName: 'L300',
+        variant: 'Van',
+        maxWeightCapacityG: 1000000,
+        maxUsableVolumeCbm: 3.3,
+        allocationVolumeTarget: 0.75,
+        lengthMm: 4000,
+        widthMm: 1700,
+        heightMm: 1800,
+        type: VehicleType.Van
+      }
+    })
 
-    expect(response.statusCode).toBe(201)
-    expect(body.message).toBe('Delivery created successfully.')
-
-    expect(data.deliveryId).toBeDefined()
-    expect(data.code).toMatch(/^DEL-\d{8}-\d{3}$/) // e.g. DEL-20261020-001
-    expect(data.totalParcels).toBe(3)
-    expect(data.currentWeightGrams).toBe(21000)
-    expect(data.currentVolumeCbm).toBe(0.15)
-
-    expect(data.courierScheduleId).toBeDefined()
-    expect(data.fleetTransport).toBeDefined()
-    expect(data.fleetTransport.vehicleId).toBe(selectedVehicle.id)
-    expect(data.fleetTransport.scheduledFor).toBe('Delivery')
-    expect(data.fleetTransport.scheduledTime).toBeDefined()
-    expect(data.fleetTransport.courierId).toBe(selectedCourier.id)
+    vehicle = await app.prisma.physicalVehicle.create({
+      data: {
+        vehicleProfileId: vehicleProfile.id,
+        assignedFacilityId: facility.id,
+        status: PhysicalVehicleStatus.Available,
+        plateNumber: 'ABC-1234'
+      }
+    })
   })
 
-  test('a scheduled delivery is automatically dispatched by getting out of the 100meter geo spatial radius', async () => {
-    await seedMasterInfrustructure(app)
-
-    const result = await createDelivery(app, {
-      parcelOverrides: { status: ShipmentStatus.ArrivedAtDestinationHub }
-    })
-
-    const response = await app.inject({
-      method: 'PATCH',
-      url: deliveries.dispatch(result.delivery.code)
-    })
-
-    const body = response.json()
-    const data = body.data ?? body
-
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Delivery dispatched.')
-    expect(data.status).toBe(DeliveryStatus.Loading)
-
-    const fleetTransport = await app.prisma.fleetTransport.findUniqueOrThrow({
-      where: { id: data.courierScheduleId }
-    })
-    if (!fleetTransport.courierId) {
-      throw new Error(
-        'Cannot dispatch delivery: No courier assigned to this schedule.'
-      )
-    }
-    const assignedCourierId = fleetTransport.courierId
-
-    const sector = await app.prisma.sector.findUniqueOrThrow({
-      where: { id: result.delivery.sectorId }
-    })
-
-    const courierLog = await app.prisma.courierLog.findFirstOrThrow({
-      where: { courierId: assignedCourierId }
-    })
-    expect(courierLog).toBeDefined()
-
-    const parcelIds = data.parcels.map((p: any) => p.id)
-    const trackingLogs = await app.prisma.trackingLog.findMany({
-      where: { parcelId: { in: parcelIds }, status: 'OutForDelivery' },
-      orderBy: { id: 'asc' }
-    })
-
-    expect(trackingLogs).toHaveLength(parcelIds.length)
-    trackingLogs.forEach((log) => {
-      expect(log).toMatchObject({
-        status: 'OutForDelivery',
-        facilityId: sector.localBranchId,
-        courierId: assignedCourierId
+  describe('Delivery Domain - Module Management', () => {
+    test('GET /deliveries (Index): returns facility, available vehicles, queue, and pending parcels', async () => {
+      const parcel = await createParcel(app, {
+        originSectorId: sector.id,
+        destinationSectorId: sector.id,
+        currentFacilityId: facility.id,
+        status: ParcelStatus.ArrivedAtDestinationHub,
+        weightGrams: 2000,
+        calculatedCbm: 0.005,
+        deliveryId: null
       })
 
-      expect(log.description).toContain('out for delivery')
-      expect(log.description).toContain('Courier')
-      expect(log.createdAt).toBeInstanceOf(Date)
+      const parcelIds = [parcel.id]
+
+      const response = await app.inject({
+        method: 'GET',
+        url: deliveries.index,
+        headers
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Deliveries retrieved successfully.')
+      expect(body.data).toHaveProperty('facility')
+      expect(body.data).toHaveProperty('availableVehicles')
+      expect(body.data).toHaveProperty('queue')
+      expect(body.data).toHaveProperty('pendingParcels')
+
+      expect(body.data.facility.id).toBe(facility.id)
+      expect(body.data.facility.code).toBe(facility.code)
+      expect(body.data.facility.sectors).toHaveLength(1)
+
+      expect(body.data.availableVehicles).toHaveLength(1)
+      expect(body.data.availableVehicles[0].id).toBe(vehicle.id)
+      expect(body.data.availableVehicles[0].status).toBe(
+        PhysicalVehicleStatus.Available
+      )
+
+      expect(body.data.queue).toHaveLength(1)
+      expect(body.data.queue[0]).toMatchObject({
+        originSectorId: sector.id,
+        totalCount: 1,
+        totalWeightGrams: 2000,
+        totalCbm: 0.005
+      })
+      expect(body.data.queue[0].parcelIds).toEqual(
+        expect.arrayContaining(parcelIds)
+      )
+      expect(body.data.queue[0].selectedVehicle).not.toBeNull()
+      expect(body.data.queue[0].selectedVehicle.id).toBe(vehicle.id)
+
+      expect(body.data.pendingParcels).toHaveLength(1)
+      expect(body.data.pendingParcels[0]).toMatchObject({
+        id: parcelIds[0],
+        destinationSectorId: sector.id,
+        status: 'arrived_at_destination_hub',
+        weightGrams: 2000,
+        calculatedCbm: 0.005
+      })
     })
-  })
 
-  test('an assigned courier can hand out and scan the parcel to confirm the receiving of the item in the delivery process', async () => {
-    await seedMasterInfrustructure(app)
+    test('POST /deliveries (Store): successfully creates a delivery, schedules transport, and links parcels', async () => {
+      const parcel = await createParcel(app, {
+        originSectorId: sector.id,
+        destinationSectorId: sector.id,
+        currentFacilityId: facility.id,
+        status: ParcelStatus.ArrivedAtDestinationHub,
+        weightGrams: 2000,
+        calculatedCbm: 0.0075
+      })
 
-    const result = await createDelivery(app)
+      const scheduledTimeStr = new Date().toISOString()
+      const payload = {
+        sectorId: sector.id,
+        courierId: null,
+        vehicleId: vehicle.id,
+        currentWeightGrams: 2000,
+        currentVolumeCbm: 0.0075,
+        scheduledTime: scheduledTimeStr,
+        parcelIds: [parcel.id]
+      }
 
-    const parcelList = await app.prisma.parcel.findMany({
-      where: { id: { in: result.parcelIds } }
+      const response = await app.inject({
+        method: 'POST',
+        url: deliveries.store,
+        headers,
+        body: payload
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(201)
+      expect(body.message).toBe('Delivery created successfully.')
+      expect(body.data.code).toMatch(/^DLV-\d{8}-\d{3}$/)
+      expect(body.data.status).toBe(DeliveryStatus.Scheduled)
+      expect(body.data.totalParcels).toBe(1)
+      expect(body.data.currentWeightGrams).toBe(2000)
+
+      const dbDelivery = await app.prisma.delivery.findUnique({
+        where: { code: body.data.code },
+        include: { parcels: true, fleetTransport: true, logs: true }
+      })
+
+      expect(dbDelivery).not.toBeNull()
+      expect(dbDelivery?.parcels).toHaveLength(1)
     })
-    const deliveredParcel = parcelList[0]
 
-    const response = await app.inject({
-      method: 'PATCH',
-      url: parcels.delivered(deliveredParcel.trackingNumber)
-    })
-
-    const body = response.json()
-    const data = body.data ?? body
-
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Parcel is delivered successfully.')
-    expect(data.status).toBe(ShipmentStatus.Delivered)
-
-    const trackingLog = await app.prisma.trackingLog.findFirst({
-      where: {
-        parcelId: deliveredParcel.id,
-        status: ShipmentStatus.Delivered
-      },
-      orderBy: { createdAt: 'desc' }
-    })
-    expect(trackingLog).toBeDefined()
-    expect(trackingLog?.parcelId).toBe(deliveredParcel.id)
-    expect(trackingLog?.status).toBe(ShipmentStatus.Delivered)
-    expect(trackingLog?.description).toBeDefined()
-
-    if (!deliveredParcel.deliveryId) {
-      return
-    }
-    const deliveryId = deliveredParcel.deliveryId
-    const delivery = await app.prisma.delivery.findUniqueOrThrow({
-      where: { id: deliveryId },
-      include: {
-        parcels: {
-          where: { status: ShipmentStatus.ReadyForPickup }
+    test('GET /deliveries/:code (Show): successfully retrieves a single delivery with all relations', async () => {
+      const { delivery } = await createDelivery(app, {
+        parcelAmount: 2,
+        deliveryOverrides: {
+          code: 'DLV-20261005-001',
+          currentWeightGrams: 4000,
+          currentVolumeCbm: 0.01
         }
+      })
+
+      const response = await app.inject({
+        method: 'GET',
+        url: deliveries.show(delivery.code),
+        headers
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Delivery retrieved successfully.')
+      expect(body.data.code).toBe(delivery.code)
+      expect(body.data).toHaveProperty('sector')
+      expect(body.data).toHaveProperty('fleetTransport')
+      expect(body.data).toHaveProperty('parcels')
+    })
+
+    test('PUT /deliveries/:code (Update): successfully updates delivery data and logs status changes', async () => {
+      const { delivery } = await createDelivery(app, {
+        deliveryOverrides: {
+          code: 'DLV-20261005-002',
+          currentWeightGrams: 1000,
+          currentVolumeCbm: 0.002,
+          status: DeliveryStatus.Scheduled
+        }
+      })
+
+      const updatePayload = {
+        currentWeightGrams: 3000,
+        currentVolumeCbm: 0.006,
+        status: DeliveryStatus.Distributing
+      }
+
+      const response = await app.inject({
+        method: 'PUT',
+        url: deliveries.update(delivery.code),
+        headers,
+        body: updatePayload
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Delivery updated successfully.')
+      expect(body.data.currentWeightGrams).toBe(3000)
+      expect(body.data.currentVolumeCbm).toBe(0.006)
+      expect(body.data.status).toBe(DeliveryStatus.Distributing)
+
+      const dbDelivery = await app.prisma.delivery.findUnique({
+        where: { code: delivery.code },
+        include: { logs: true }
+      })
+      expect(dbDelivery?.currentWeightGrams).toBe(3000)
+      expect(dbDelivery?.status).toBe(DeliveryStatus.Distributing)
+      expect(dbDelivery?.logs.length).toBeGreaterThan(0)
+    })
+
+    test('DELETE /deliveries/:code (Delete): successfully deletes delivery and unlinks associated parcels', async () => {
+      const { delivery, parcelIds } = await createDelivery(app, {
+        parcelAmount: 2,
+        deliveryOverrides: {
+          code: 'DLV-20261005-003'
+        }
+      })
+
+      const response = await app.inject({
+        method: 'DELETE',
+        url: deliveries.delete(delivery.code),
+        headers
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Delivery deleted successfully.')
+
+      const dbDelivery = await app.prisma.delivery.findUnique({
+        where: { code: delivery.code }
+      })
+      expect(dbDelivery).toBeNull()
+
+      const unlinkedParcels = await app.prisma.parcel.findMany({
+        where: { id: { in: parcelIds } }
+      })
+      for (const parcel of unlinkedParcels) {
+        expect(parcel.deliveryId).toBeNull()
       }
     })
-    const parcelsRemaining = delivery.parcels.length
-    expect(parcelsRemaining).toBe(2) // 3 ReadyForPickup Parcels are created in the delivery factory
   })
 
-  test('distribution process can be completed', async () => {
-    await seedMasterInfrustructure(app)
+  describe('Delivery Domain - Lifecycle State Machine Transitions', () => {
+    test('PATCH /deliveries/:code/distribute: dispatches delivery, updates status to Distributing, parcels to OutForDelivery', async () => {
+      const { courier } = await createCourier(app, {
+        currentFacilityId: facility.id
+      })
 
-    const result = await createDelivery(app, {
-      parcelOverrides: { status: ShipmentStatus.Delivered }
+      const { delivery, parcelIds } = await createDelivery(app, {
+        parcelAmount: 1,
+        parcelOverrides: {
+          originSectorId: sector.id,
+          destinationSectorId: sector.id,
+          currentFacilityId: facility.id,
+          status: ParcelStatus.ArrivedAtDestinationHub
+        },
+        fleetTransportOverrides: {
+          courierId: courier.id
+        },
+        deliveryOverrides: {
+          code: 'DLV-20261005-002',
+          currentWeightGrams: 1000,
+          currentVolumeCbm: 0.001
+        }
+      })
+
+      const response = await app.inject({
+        method: 'PATCH',
+        url: deliveries.distribute(delivery.code),
+        headers
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Delivery marked as distributing successfully.')
+      expect(body.data.status).toBe(DeliveryStatus.Distributing)
+
+      const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+        where: { id: parcelIds[0] }
+      })
+      expect(dbParcel.status).toBe(ParcelStatus.OutForDelivery)
     })
 
-    const response = await app.inject({
-      method: 'PATCH',
-      url: deliveries.completed(result.delivery.code)
+    describe('State Transition: Completed', () => {
+      test('PATCH /deliveries/:code/complete: completes delivery and marks parcels as Delivered', async () => {
+        const { delivery, parcelIds } = await createDelivery(app, {
+          parcelAmount: 1,
+          parcelOverrides: {
+            originSectorId: sector.id,
+            destinationSectorId: sector.id,
+            currentFacilityId: facility.id,
+            status: ParcelStatus.Delivered
+          },
+          deliveryOverrides: {
+            code: 'DLV-20261005-003',
+            status: DeliveryStatus.Distributing,
+            currentWeightGrams: 1000,
+            currentVolumeCbm: 0.001
+          }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: deliveries.complete(delivery.code),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(200)
+        expect(body.message).toBe('Delivery completed successfully.')
+        expect(body.data.status).toBe(DeliveryStatus.Completed)
+
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcelIds[0] }
+        })
+        expect(dbParcel.status).toBe(ParcelStatus.Delivered)
+      })
+
+      test('PATCH /deliveries/:code/complete: blocks completion if parcels are still remaining (not Delivered)', async () => {
+        const { delivery } = await createDelivery(app, {
+          parcelAmount: 1,
+          parcelOverrides: {
+            originSectorId: sector.id,
+            destinationSectorId: sector.id,
+            currentFacilityId: facility.id,
+            status: ParcelStatus.OutForDelivery
+          },
+          deliveryOverrides: {
+            code: 'DLV-20261005-005',
+            status: DeliveryStatus.Distributing,
+            currentWeightGrams: 1000,
+            currentVolumeCbm: 0.001
+          }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: deliveries.complete(delivery.code),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(400)
+        expect(body.message).toContain('Delivery cannot be completed')
+      })
+
+      test('PATCH /deliveries/:code/complete: returns 404 if delivery code does not exist', async () => {
+        const response = await app.inject({
+          method: 'PATCH',
+          url: deliveries.complete('DLV-NONEXISTENT'),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(404)
+        expect(body.message).toContain('not found')
+      })
+
+      test('PATCH /deliveries/:code/complete: returns 400 if delivery is already completed', async () => {
+        const { delivery } = await createDelivery(app, {
+          parcelAmount: 1,
+          parcelOverrides: {
+            status: ParcelStatus.Delivered
+          },
+          deliveryOverrides: {
+            code: 'DLV-20261005-999',
+            status: DeliveryStatus.Completed,
+            currentWeightGrams: 1000,
+            currentVolumeCbm: 0.001
+          }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: deliveries.complete(delivery.code),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(400)
+        expect(body.message).toContain('already completed')
+      })
     })
 
-    const body = response.json()
-    const data = (body.data as Delivery) ?? body
+    test('PATCH /deliveries/:code/cancel: cancels delivery and releases parcels back to hub', async () => {
+      const { delivery, parcelIds } = await createDelivery(app, {
+        parcelAmount: 1,
+        parcelOverrides: {
+          originSectorId: sector.id,
+          destinationSectorId: sector.id,
+          currentFacilityId: facility.id,
+          status: ParcelStatus.OutForDelivery
+        },
+        deliveryOverrides: {
+          code: 'DLV-20261005-004',
+          status: DeliveryStatus.Scheduled,
+          currentWeightGrams: 1000,
+          currentVolumeCbm: 0.001
+        }
+      })
 
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Delivery completed.')
-    expect(data.status).toBe(DeliveryStatus.Completed)
+      const response = await app.inject({
+        method: 'PATCH',
+        url: deliveries.cancel(delivery.code),
+        headers,
+        body: { reason: 'Vehicle breakdown' }
+      })
 
-    const deliveryLog = await app.prisma.deliveryLog.findFirstOrThrow({
-      where: { deliveryId: data.id },
-      orderBy: { createdAt: 'desc' }
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Delivery cancelled successfully.')
+      expect(body.data.status).toBe(DeliveryStatus.Cancelled)
+
+      const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+        where: { id: parcelIds[0] }
+      })
+      expect(dbParcel.deliveryId).toBeNull()
+      expect(dbParcel.status).toBe(ParcelStatus.ArrivedAtDestinationHub)
     })
-    expect(deliveryLog).toBeDefined()
-    expect(deliveryLog?.status).toBe(DeliveryStatus.Completed)
-  })
-
-  // TODO: GeoFencing
-  test('distribution can be set to arrived', async () => {
-    await seedMasterInfrustructure(app)
-
-    const result = await createDelivery(app, {
-      parcelOverrides: { status: ShipmentStatus.Delivered },
-      deliveryOverrides: { status: DeliveryStatus.Completed }
-    })
-
-    const response = await app.inject({
-      method: 'PATCH',
-      url: deliveries.arrived(result.delivery.code)
-    })
-
-    const body = response.json()
-    const data = (body.data as Delivery) ?? body
-
-    expect(response.statusCode).toBe(200)
-    expect(body.message).toBe('Distributor has arrived.')
-    expect(data.status).toBe(DeliveryStatus.Arrived)
-
-    const fleetTransport = await app.prisma.fleetTransport.findUniqueOrThrow({
-      where: { id: data.courierScheduleId }
-    })
-    if (!fleetTransport.courierId) {
-      throw new Error(
-        'Cannot dispatch delivery: No courier assigned to this schedule.'
-      )
-    }
-    const assignedCourierId = fleetTransport.courierId
-
-    const courierLog = await app.prisma.courierLog.findFirstOrThrow({
-      where: { courierId: assignedCourierId },
-      orderBy: { createdAt: 'desc' }
-    })
-    expect(courierLog).toBeDefined()
-    expect(courierLog?.status).toBe(CourierStatus.Available)
-
-    const deliveryLog = await app.prisma.deliveryLog.findFirstOrThrow({
-      where: { deliveryId: data.id },
-      orderBy: { createdAt: 'desc' }
-    })
-    expect(deliveryLog).toBeDefined()
-    expect(deliveryLog?.status).toBe(DeliveryStatus.Arrived)
   })
 })

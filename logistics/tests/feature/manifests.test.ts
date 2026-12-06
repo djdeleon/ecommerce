@@ -1,13 +1,11 @@
 import { FastifyInstance } from 'fastify'
 import { beforeEach, describe, expect, test } from 'vitest'
 import {
-  CourierStatus,
   FacilityType,
   FleetTransportType,
   Manifest,
   ManifestStatus,
   ParcelStatus,
-  PipelineStatus,
   UserRole,
   PhysicalVehicleStatus,
   VehicleType,
@@ -20,7 +18,6 @@ import { createManifest } from '#factory/manifest.factory.js'
 import { manifests } from '#modules/manifests/paths.js'
 import { createFacility } from '#factory/facility.factory.js'
 import { createSector } from '#factory/sector.factory.js'
-import { createCourier } from '#factory'
 
 describe('Manifest Domain', async () => {
   let app: FastifyInstance
@@ -372,106 +369,12 @@ describe('Manifest Domain', async () => {
   })
 
   describe('Manifest Domain - Lifecycle State Machine Transitions', () => {
-    describe('State Transition: Dispatched', () => {
-      test('PATCH /manifests/:code/dispatch: successfully dispatches a Scheduled manifest, updates transport, courier status, and parcels', async () => {
-        const { courier } = await createCourier(app, {
-          currentFacilityId: facility.id
-        })
-
-        const { manifest, parcelIds } = await createManifest(app, {
-          parcelOverrides: {
-            parcelAmount: 2,
-            status: ParcelStatus.ReadyForPickup
-          },
-          manifestOverrides: { status: ManifestStatus.Scheduled },
-          fleetTransportOverrides: { courierId: courier.id }
-        })
-
-        const response = await app.inject({
-          method: 'PATCH',
-          url: manifests.dispatch(manifest.code),
-          headers
-        })
-
-        const body = response.json()
-
-        expect(response.statusCode).toBe(200)
-        expect(body.data.status).toBe(ManifestStatus.Dispatched)
-
-        const dbManifest = await app.prisma.manifest.findUniqueOrThrow({
-          where: { code: manifest.code },
-          include: {
-            logs: { orderBy: { recordedAt: 'asc' } },
-            fleetTransport: { include: { courier: true } }
-          }
-        })
-
-        expect(dbManifest.status).toBe(ManifestStatus.Dispatched)
-        expect(dbManifest.logs).toHaveLength(2)
-        expect(dbManifest.logs[0].status).toBe(ManifestStatus.Scheduled)
-        expect(dbManifest.logs[1].status).toBe(ManifestStatus.Dispatched)
-
-        expect(dbManifest.fleetTransport?.dispatchedAt).not.toBeNull()
-
-        const courierId = dbManifest.fleetTransport?.courierId
-        if (courierId) {
-          const latestCourierLog = await app.prisma.courierLog.findFirst({
-            where: { courierId },
-            orderBy: { createdAt: 'desc' }
-          })
-          expect(latestCourierLog?.status).toBe(CourierStatus.Busy)
-        }
-
-        const updatedParcels = await app.prisma.parcel.findMany({
-          where: { id: { in: parcelIds } },
-          include: { parcelLogs: { orderBy: { createdAt: 'asc' } } }
-        })
-
-        for (const parcel of updatedParcels) {
-          expect(parcel.status).toBe(ParcelStatus.ReadyForPickup)
-          expect(parcel.parcelLogs).toHaveLength(2)
-          expect(parcel.parcelLogs[0].status).toBe(ParcelStatus.PendingPickup)
-          expect(parcel.parcelLogs[1].status).toBe(ParcelStatus.ReadyForPickup)
-
-          const pipelines = await app.prisma.parcelFacilityPipeline.findMany({
-            where: { parcelId: parcel.id }
-          })
-          expect(pipelines).toHaveLength(1)
-          expect(pipelines[0].status).toBe(PipelineStatus.Incoming)
-        }
-      })
-
-      test('PATCH /manifests/:code/dispatch: blocks dispatch if no courier is assigned', async () => {
-        const { manifest } = await createManifest(app, {
-          parcelOverrides: {
-            parcelAmount: 2
-          },
-          manifestOverrides: { status: ManifestStatus.Scheduled },
-          fleetTransportOverrides: { courierId: null }
-        })
-
-        const response = await app.inject({
-          method: 'PATCH',
-          url: manifests.dispatch(manifest.code),
-          headers
-        })
-
-        expect(response.statusCode).toBeGreaterThanOrEqual(400)
-
-        const dbManifest = await app.prisma.manifest.findUniqueOrThrow({
-          where: { code: manifest.code }
-        })
-        expect(dbManifest.status).toBe(ManifestStatus.Scheduled)
-      })
-    })
-
     describe('State Transition: Accumulating', () => {
-      test('PATCH /manifests/:code/accumulate: successfully transitions a Dispatched manifest to Accumulating', async () => {
+      test('PATCH /manifests/:code/accumulate: successfully transitions a Scheduled manifest to Accumulating', async () => {
         const { manifest } = await createManifest(app, {
           parcelOverrides: {
             parcelAmount: 2
-          },
-          manifestOverrides: { status: ManifestStatus.Dispatched }
+          }
         })
 
         const response = await app.inject({
@@ -497,13 +400,12 @@ describe('Manifest Domain', async () => {
         expect(dbManifest.status).toBe(ManifestStatus.Accumulating)
 
         expect(dbManifest.fleetTransport?.scheduledFor).toBe(
-          FleetTransportType.Accumulation
+          FleetTransportType.Manifest
         )
 
-        expect(dbManifest.logs).toHaveLength(3)
+        expect(dbManifest.logs).toHaveLength(2)
         expect(dbManifest.logs[0].status).toBe(ManifestStatus.Scheduled)
-        expect(dbManifest.logs[1].status).toBe(ManifestStatus.Dispatched)
-        expect(dbManifest.logs[2].status).toBe(ManifestStatus.Accumulating)
+        expect(dbManifest.logs[1].status).toBe(ManifestStatus.Accumulating)
       })
 
       test('PATCH /manifests/:code/accumulate: blocks invalid transition from Completed state', async () => {
@@ -565,11 +467,10 @@ describe('Manifest Domain', async () => {
 
         expect(dbManifest.status).toBe(ManifestStatus.Completed)
 
-        expect(dbManifest.logs).toHaveLength(4)
+        expect(dbManifest.logs).toHaveLength(3)
         expect(dbManifest.logs[0].status).toBe(ManifestStatus.Scheduled)
-        expect(dbManifest.logs[1].status).toBe(ManifestStatus.Dispatched)
-        expect(dbManifest.logs[2].status).toBe(ManifestStatus.Accumulating)
-        expect(dbManifest.logs[3].status).toBe(ManifestStatus.Completed)
+        expect(dbManifest.logs[1].status).toBe(ManifestStatus.Accumulating)
+        expect(dbManifest.logs[2].status).toBe(ManifestStatus.Completed)
       })
 
       test('PATCH /manifests/:code/complete: blocks completion if parcels are still remaining (not PickedUp)', async () => {
@@ -599,92 +500,6 @@ describe('Manifest Domain', async () => {
           where: { id: manifest.id }
         })
         expect(dbManifest.status).toBe(ManifestStatus.Accumulating)
-      })
-    })
-
-    describe('State Transition: Arrived', () => {
-      test('PATCH /manifests/:code/arrive: successfully marks a Completed manifest as Arrived, updates transport, frees courier, and advances parcels', async () => {
-        const { courier } = await createCourier(app, {
-          currentFacilityId: facility.id
-        })
-
-        const { manifest, fleetTransport } = await createManifest(app, {
-          parcelOverrides: {
-            parcelAmount: 2,
-            status: ParcelStatus.PickedUp,
-            pipelineStatus: PipelineStatus.Incoming
-          },
-          manifestOverrides: { status: ManifestStatus.Completed },
-          fleetTransportOverrides: { courierId: courier.id }
-        })
-
-        const { token } = await createUser(app, UserRole.Manager, {
-          assignedFacilityId: fleetTransport.facilityId
-        })
-
-        const response = await app.inject({
-          method: 'PATCH',
-          url: manifests.arrive(manifest.code),
-          headers: {
-            authorization: `Bearer ${token}`
-          }
-        })
-
-        const body = response.json()
-        const data = (body.data as Manifest) ?? body
-
-        expect(response.statusCode).toBe(200)
-        expect(body.message).toBe('Manifest arrived successfully.')
-        expect(data.status).toBe(ManifestStatus.Arrived)
-
-        const dbManifest = await app.prisma.manifest.findUniqueOrThrow({
-          where: { id: manifest.id },
-          include: {
-            logs: { orderBy: { createdAt: 'asc' } },
-            fleetTransport: true,
-            parcels: { include: { parcelLogs: true } }
-          }
-        })
-
-        expect(dbManifest.status).toBe(ManifestStatus.Arrived)
-        expect(dbManifest.logs).toHaveLength(5)
-        expect(dbManifest.logs[0].status).toBe(ManifestStatus.Scheduled)
-        expect(dbManifest.logs[1].status).toBe(ManifestStatus.Dispatched)
-        expect(dbManifest.logs[2].status).toBe(ManifestStatus.Accumulating)
-        expect(dbManifest.logs[3].status).toBe(ManifestStatus.Completed)
-        expect(dbManifest.logs[4].status).toBe(ManifestStatus.Arrived)
-
-        expect(dbManifest.fleetTransport?.arrivedAt).not.toBeNull()
-
-        const courierId = dbManifest.fleetTransport.courierId
-        if (courierId) {
-          const latestCourierLog = await app.prisma.courierLog.findFirst({
-            where: { courierId },
-            orderBy: { createdAt: 'asc' }
-          })
-          expect(latestCourierLog?.status).toBe(CourierStatus.Available)
-        }
-
-        for (const parcel of dbManifest.parcels) {
-          expect(parcel.status).toBe(ParcelStatus.ArrivedAtOriginHub)
-          expect(parcel.parcelLogs).toHaveLength(4)
-          expect(parcel.parcelLogs[0].status).toBe(ParcelStatus.PendingPickup)
-          expect(parcel.parcelLogs[1].status).toBe(ParcelStatus.ReadyForPickup)
-          expect(parcel.parcelLogs[2].status).toBe(ParcelStatus.PickedUp)
-          expect(parcel.parcelLogs[3].status).toBe(
-            ParcelStatus.ArrivedAtOriginHub
-          )
-
-          const pipelines = await app.prisma.parcelFacilityPipeline.findMany({
-            where: { parcelId: parcel.id }
-          })
-          expect(pipelines).toHaveLength(2)
-          expect(pipelines[0].status).toBe(PipelineStatus.Incoming)
-          expect(pipelines[0].sequenceOrder).toBe(1)
-          expect(pipelines[1].status).toBe(PipelineStatus.Arrived)
-          expect(pipelines[1].sequenceOrder).toBe(2)
-          expect(pipelines[1].arrivedAt).toBeDefined()
-        }
       })
     })
 

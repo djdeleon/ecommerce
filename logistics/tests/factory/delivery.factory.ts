@@ -1,15 +1,24 @@
 import { FastifyInstance } from 'fastify'
 import {
-  ShipmentStatus,
+  ParcelStatus,
   DeliveryStatus,
-  FleetTransportType
+  FleetTransportType,
+  Prisma
 } from '@prisma/client'
 import { createParcel } from './parcel.factory.js'
 import { generateDeliveryCode } from '#modules/deliveries/service.js'
 
+export interface CreateDeliveryOverrides {
+  parcelAmount?: number
+  parcelIds?: number[]
+  parcelOverrides?: Record<string, unknown>
+  fleetTransportOverrides?: Partial<Prisma.FleetTransportUncheckedCreateInput>
+  deliveryOverrides?: Partial<Prisma.DeliveryUncheckedCreateInput>
+}
+
 export async function createDelivery(
   fastify: FastifyInstance,
-  overrides: any = {}
+  overrides: CreateDeliveryOverrides = {}
 ) {
   const facility = await fastify.prisma.facility.findFirstOrThrow({
     include: {
@@ -34,8 +43,9 @@ export async function createDelivery(
         originSectorId: sector.id,
         destinationSectorId: sector.id,
         currentFacilityId: facility.id,
-        status: ShipmentStatus.ReadyForPickup,
-        weightGrams: 300000,
+        status: ParcelStatus.ArrivedAtDestinationHub,
+        weightGrams: 2000,
+        calculatedCbm: 0.005,
         ...overrides.parcelOverrides
       })
       parcelIds.push(parcel.id)
@@ -50,20 +60,20 @@ export async function createDelivery(
         facilityId: facility.id,
         vehicleId: vehicle.id,
         courierId: courier?.id ?? null,
-        scheduledFor: FleetTransportType.Accumulation,
-        scheduledTime: new Date('2026-10-21T08:00:00.000Z'),
-        ...overrides.courierScheduleOverrides
+        scheduledFor: FleetTransportType.Delivery,
+        scheduledTime: new Date(),
+        ...overrides.fleetTransportOverrides
       }
     })
 
     const delivery = await tx.delivery.create({
       data: {
         sectorId: sector.id,
-        courierScheduleId: fleetTransport.id,
+        fleetTransportId: fleetTransport.id,
         code,
         status: DeliveryStatus.Scheduled,
-        currentWeightGrams: 21000,
-        currentVolumeCbm: 0.15,
+        currentWeightGrams: 6000,
+        currentVolumeCbm: 0.015,
         ...overrides.deliveryOverrides
       }
     })
@@ -71,6 +81,13 @@ export async function createDelivery(
     await tx.parcel.updateMany({
       where: { id: { in: parcelIds } },
       data: { deliveryId: delivery.id }
+    })
+
+    await tx.deliveryLog.create({
+      data: {
+        deliveryId: delivery.id,
+        status: DeliveryStatus.Scheduled
+      }
     })
 
     return {

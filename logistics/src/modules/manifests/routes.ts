@@ -22,12 +22,12 @@ import {
   showManifestHandler,
   updateManifestHandler
 } from './controller.js'
-import { requireFacility } from '#commons/middlewares/facility-guard.js'
+import { facilityGuard } from '#commons/middlewares/facility-guard.js'
 
 export default async function routes(fastify: FastifyInstance) {
   fastify.get(
     manifests.index,
-    { preHandler: [userAuth, requireFacility] },
+    { preHandler: [userAuth, facilityGuard] },
     indexManifestHandler
   )
 
@@ -35,7 +35,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.store,
     {
       schema: CreateManifestSchema,
-      preHandler: [userAuth, requireFacility]
+      preHandler: [userAuth, facilityGuard]
     },
     createManifestHandler
   )
@@ -44,7 +44,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.show.url,
     {
       schema: ManifestRouteParamsSchema,
-      preHandler: [userAuth, requireFacility]
+      preHandler: [userAuth, facilityGuard]
     },
     showManifestHandler
   )
@@ -53,7 +53,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.update.url,
     {
       schema: UpdateManifestSchema,
-      preHandler: [userAuth, requireFacility]
+      preHandler: [userAuth, facilityGuard]
     },
     updateManifestHandler
   )
@@ -107,7 +107,7 @@ export default async function routes(fastify: FastifyInstance) {
     manifests.delete.url,
     {
       schema: ManifestRouteParamsSchema,
-      preHandler: [userAuth, requireFacility]
+      preHandler: [userAuth, facilityGuard]
     },
     deleteManifestHandler
   )

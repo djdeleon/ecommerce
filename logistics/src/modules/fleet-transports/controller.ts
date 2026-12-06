@@ -5,7 +5,7 @@ import {
   deleteFleetTransport,
   departFleetTransport,
   dispatchFleetTransport,
-  getCreateData,
+  createFleetTransport,
   indexFleetTransport,
   recordTelemetryFleetTransport,
   returnFleetTransport,
@@ -44,7 +44,7 @@ export async function createFleetTransportHandler(
 
   return reply.status(200).send({
     message: 'Fleet Transport options retrieved successfully.',
-    data: await getCreateData(request.server, targetFacilityId)
+    data: await createFleetTransport(request.server, targetFacilityId)
   })
 }
 

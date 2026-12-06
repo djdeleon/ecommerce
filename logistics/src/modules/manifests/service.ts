@@ -8,7 +8,7 @@ import {
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import {
-  assertTransition,
+  assertManifestTransition,
   generateManifestEventDescription
 } from './state-machine.js'
 import { CreateManifestBody, UpdateManifestBody } from './schema.js'
@@ -285,7 +285,11 @@ export async function dispatchManifest(fastify: FastifyInstance, code: string) {
     include: { parcels: true, fleetTransport: true }
   })
 
-  assertTransition(manifest.status, ManifestStatus.Dispatched, manifest.code)
+  assertManifestTransition(
+    manifest.status,
+    ManifestStatus.Dispatched,
+    manifest.code
+  )
 
   return await fastify.prisma.$transaction(async (tx) => {
     // Update the Entity
@@ -353,16 +357,18 @@ export async function accumulateManifest(
   fastify: FastifyInstance,
   code: string
 ) {
-  // 1. State Machine Validation
   const manifest = await fastify.prisma.manifest.findUniqueOrThrow({
     where: { code },
     include: { parcels: true, fleetTransport: true }
   })
 
-  assertTransition(manifest.status, ManifestStatus.Accumulating, manifest.code)
+  assertManifestTransition(
+    manifest.status,
+    ManifestStatus.Accumulating,
+    manifest.code
+  )
 
   return await fastify.prisma.$transaction(async (tx) => {
-    // 2. Update the Entity
     const updatedManifest = await updateAndLogManifest(
       tx,
       manifest.id,
@@ -374,13 +380,16 @@ export async function accumulateManifest(
 }
 
 export async function completeManifest(fastify: FastifyInstance, code: string) {
-  // 1. State Machine Validation
   const manifest = await fastify.prisma.manifest.findUniqueOrThrow({
     where: { code },
     include: { parcels: true, fleetTransport: true }
   })
 
-  assertTransition(manifest.status, ManifestStatus.Completed, manifest.code)
+  assertManifestTransition(
+    manifest.status,
+    ManifestStatus.Completed,
+    manifest.code
+  )
 
   const totalParcels = await fastify.prisma.parcel.aggregate({
     where: { manifestId: manifest.id },
@@ -393,35 +402,33 @@ export async function completeManifest(fastify: FastifyInstance, code: string) {
   const remainingParcels =
     totalParcels._count.id - totalPickedUpParcels._count.id
   if (remainingParcels) {
-    throw new Error(
-      `Manifest cannot be completed. There are ${remainingParcels} parcels left...`
-    )
+    throw new Error()
   }
 
   return await fastify.prisma.$transaction(async (tx) => {
-    // 2. Update the Entity
     return await updateAndLogManifest(tx, manifest.id, ManifestStatus.Completed)
   })
 }
 
 export async function arriveManifest(fastify: FastifyInstance, code: string) {
-  // 1. State Machine Validation
   const manifest = await fastify.prisma.manifest.findUniqueOrThrow({
     where: { code },
     include: { parcels: true, fleetTransport: true }
   })
 
-  assertTransition(manifest.status, ManifestStatus.Arrived, manifest.code)
+  assertManifestTransition(
+    manifest.status,
+    ManifestStatus.Arrived,
+    manifest.code
+  )
 
   return await fastify.prisma.$transaction(async (tx) => {
-    // 2. Update the Entity
     const updatedManifest = await updateAndLogManifest(
       tx,
       manifest.id,
       ManifestStatus.Arrived
     )
 
-    // 4. Handle State Machine Side Effects
     if (manifest.fleetTransportId) {
       await tx.fleetTransport.update({
         where: { id: manifest.fleetTransportId },
@@ -492,23 +499,24 @@ export async function arriveManifest(fastify: FastifyInstance, code: string) {
 }
 
 export async function cancelManifest(fastify: FastifyInstance, code: string) {
-  // 1. State Machine Validation
   const manifest = await fastify.prisma.manifest.findUniqueOrThrow({
     where: { code },
     include: { parcels: true, fleetTransport: true }
   })
 
-  assertTransition(manifest.status, ManifestStatus.Cancelled, manifest.code)
+  assertManifestTransition(
+    manifest.status,
+    ManifestStatus.Cancelled,
+    manifest.code
+  )
 
   return await fastify.prisma.$transaction(async (tx) => {
-    // 2. Update the Entity
     const updatedManifest = await updateAndLogManifest(
       tx,
       manifest.id,
       ManifestStatus.Cancelled
     )
 
-    // 4. Handle State Machine Side Effects
     // Unlink or update parcels if they were attached to this cancelled manifest
     if (manifest.parcels.length > 0) {
       const parcelIds = manifest.parcels.map((p) => p.id)

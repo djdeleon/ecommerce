@@ -1,6 +1,6 @@
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export async function requireFacility(
+export async function facilityGuard(
   request: FastifyRequest,
   reply: FastifyReply
 ) {

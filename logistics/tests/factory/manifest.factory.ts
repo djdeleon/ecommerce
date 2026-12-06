@@ -17,27 +17,13 @@ function getLogHistoryForStatus(status: ManifestStatus): ManifestStatus[] {
   switch (status) {
     case ManifestStatus.Scheduled:
       return [ManifestStatus.Scheduled]
-    case ManifestStatus.Dispatched:
-      return [ManifestStatus.Scheduled, ManifestStatus.Dispatched]
     case ManifestStatus.Accumulating:
-      return [
-        ManifestStatus.Scheduled,
-        ManifestStatus.Dispatched,
-        ManifestStatus.Accumulating
-      ]
+      return [ManifestStatus.Scheduled, ManifestStatus.Accumulating]
     case ManifestStatus.Completed:
       return [
         ManifestStatus.Scheduled,
-        ManifestStatus.Dispatched,
         ManifestStatus.Accumulating,
         ManifestStatus.Completed
-      ]
-    case ManifestStatus.Arrived:
-      return [
-        ManifestStatus.Scheduled,
-        ManifestStatus.Dispatched,
-        ManifestStatus.Accumulating,
-        ManifestStatus.Arrived
       ]
     case ManifestStatus.Cancelled:
       return [ManifestStatus.Scheduled, ManifestStatus.Cancelled]

@@ -11,9 +11,11 @@ import {
   PhysicalVehicleStatus,
   ParcelStatus,
   PipelineStatus,
-  ManifestStatus
+  ManifestStatus,
+  Prisma
 } from '@prisma/client'
 import { generateParcelEventDescription } from '../parcels/state-machine.js'
+import { dispatchHandlers } from './strategies/registry.strategy.js'
 
 export async function indexFleetTransport(fastify: FastifyInstance) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
@@ -308,11 +310,10 @@ export async function schedules(fastify: FastifyInstance, facilityId: number) {
   return formattedData
 }
 
-export async function getCreateData(
+export async function createFleetTransport(
   fastify: FastifyInstance,
   facilityId?: number
 ) {
-  console.log({ facilityId })
   const fleetTransportTypes = Object.values(FleetTransportType)
 
   const facilityFilter = facilityId ? { assignedFacilityId: facilityId } : {}
@@ -344,12 +345,16 @@ export async function getCreateData(
   return { fleetTransportTypes, couriers, vehicles, legs, masterBags }
 }
 
-export async function storeFleetTransport(fastify: FastifyInstance, data: any) {
+type PrismaClientOrTx = FastifyInstance | Prisma.TransactionClient
+
+export async function storeFleetTransport(client: PrismaClientOrTx, data: any) {
   const { masterBagIds, ...scheduleData } = data
 
-  return await fastify.prisma.$transaction(async (tx) => {
+  const prisma = 'prisma' in client ? client.prisma : client
+
+  return await prisma.$transaction(async (tx) => {
     const fleetTransport = await tx.fleetTransport.create({
-      data: scheduleData
+      data: { ...scheduleData }
     })
 
     if (masterBagIds && masterBagIds.length > 0) {
@@ -430,9 +435,9 @@ export async function dispatchFleetTransport(
       vehicle: true,
       courier: { include: { user: true } },
       facility: true,
-      masterBags: {
-        include: { parcels: true }
-      }
+      manifest: { include: { parcels: true } },
+      delivery: { include: { parcels: true } },
+      masterBags: { include: { parcels: true } }
     }
   })
 
@@ -502,41 +507,9 @@ export async function dispatchFleetTransport(
       }
     })
 
-    const masterBagIds = fleetTransport.masterBags.map((mb) => mb.id)
-    const parcelsInBags = fleetTransport.masterBags.flatMap((mb) => mb.parcels)
-
-    const targetStatus =
-      fleetTransport.facility.parentId === null
-        ? ParcelStatus.DepartedFromOriginHub
-        : ParcelStatus.DepartedFromHub
-
-    const allParcelsToUpdate = [...parcelsInBags]
-    const parcelIds = allParcelsToUpdate.map((p) => p.id)
-
-    if (parcelIds.length > 0) {
-      await tx.parcel.updateMany({
-        where: { id: { in: parcelIds } },
-        data: { status: targetStatus }
-      })
-
-      await tx.parcelLog.createMany({
-        data: parcelIds.map((parcelId) => ({
-          parcelId,
-          facilityId: fleetTransport.facilityId,
-          status: targetStatus,
-          description: generateParcelEventDescription({
-            status: targetStatus as any,
-            hubName: fleetTransport.facility.name
-          })
-        }))
-      })
-    }
-
-    if (masterBagIds.length > 0) {
-      await tx.masterBag.updateMany({
-        where: { id: { in: masterBagIds } },
-        data: { status: MasterBagStatus.Dispatched }
-      })
+    const handler = dispatchHandlers[fleetTransport.scheduledFor]
+    if (handler) {
+      await handler({ fastify, tx, fleetTransport })
     }
 
     return updatedTransport

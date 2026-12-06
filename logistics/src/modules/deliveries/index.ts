@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
-import routes from './routes.js'
+import { routes } from './routes.js'
 
-export default async function manifestModule(fastify: FastifyInstance) {
+export default async function deiveryModule(fastify: FastifyInstance) {
   await fastify.register(routes)
 }

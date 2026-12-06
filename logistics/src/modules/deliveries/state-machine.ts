@@ -5,19 +5,16 @@ import { DeliveryStatus } from '@prisma/client'
  */
 const DELIVERY_TRANSITION_MATRIX: Record<DeliveryStatus, DeliveryStatus[]> = {
   [DeliveryStatus.Scheduled]: [
-    DeliveryStatus.Loading,
-    DeliveryStatus.Dispatched
+    DeliveryStatus.Distributing,
+    DeliveryStatus.Cancelled
   ],
-  [DeliveryStatus.Loading]: [
-    DeliveryStatus.Dispatched,
-    DeliveryStatus.Scheduled
+  [DeliveryStatus.Distributing]: [
+    DeliveryStatus.Scheduled,
+    DeliveryStatus.Completed,
+    DeliveryStatus.Cancelled
   ],
-  [DeliveryStatus.Dispatched]: [
-    DeliveryStatus.Arrived,
-    DeliveryStatus.Completed
-  ],
-  [DeliveryStatus.Arrived]: [DeliveryStatus.Completed],
-  [DeliveryStatus.Completed]: []
+  [DeliveryStatus.Completed]: [],
+  [DeliveryStatus.Cancelled]: []
 }
 
 /**
@@ -40,18 +37,23 @@ export function assertDeliveryTransition(
   deliveryCode: string
 ) {
   if (!canDeliveryTransitionTo(currentStatus, targetStatus)) {
-    throw new Error(
+    const error = new Error(
       `Invalid State Transition: Delivery '${deliveryCode}' cannot transition from '${currentStatus}' to '${targetStatus}'.`
-    )
+    ) as Error & { statusCode: number }
+    error.statusCode = 400
+    throw error
   }
 }
 
 type DeliveryEventPayload =
   | { status: 'Scheduled'; sectorCode?: string }
-  | { status: 'Loading'; totalParcels?: number; currentWeightGrams?: number }
-  | { status: 'Dispatched'; courierName?: string; plateNumber?: string }
-  | { status: 'Arrived'; sectorCode?: string }
+  | {
+      status: 'Distributing'
+      totalParcels?: number
+      currentWeightGrams?: number
+    }
   | { status: 'Completed'; totalDelivered?: number }
+  | { status: 'Cancelled'; reason?: string }
 
 export function generateDeliveryEventDescription(
   payload: DeliveryEventPayload
@@ -60,19 +62,16 @@ export function generateDeliveryEventDescription(
     case DeliveryStatus.Scheduled:
       return `Last-mile delivery run${payload.sectorCode ? ` for sector ${payload.sectorCode}` : ''} has been scheduled.`
 
-    case DeliveryStatus.Loading:
+    case DeliveryStatus.Distributing:
       return `Delivery vehicle is currently being loaded with ${payload.totalParcels ?? 'multiple'} parcels (${payload.currentWeightGrams ?? 0}g).`
-
-    case DeliveryStatus.Dispatched:
-      return `Delivery run has been dispatched. Assigned courier${payload.courierName ? ` (${payload.courierName}${payload.plateNumber ? ` - ${payload.plateNumber}` : ''})` : ''} is on route.`
-
-    case DeliveryStatus.Arrived:
-      return `Delivery team has arrived at the target delivery zone${payload.sectorCode ? ` (${payload.sectorCode})` : ''}.`
 
     case DeliveryStatus.Completed:
       return `Delivery run successfully completed. ${payload.totalDelivered ? `${payload.totalDelivered} parcels dropped off.` : ''}`
 
+    case DeliveryStatus.Cancelled:
+      return `Delivery was cancelled. Reason: ${payload.reason ?? 'Operational update'}.`
+
     default:
-      return 'Delivery run status updated.'
+      return 'Delivery status updated.'
   }
 }

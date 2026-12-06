@@ -6,6 +6,13 @@ export default fp(async function errorHandlingPlugin(fastify: FastifyInstance) {
     (error: any, req: FastifyRequest, rep: FastifyReply) => {
       fastify.log.error(error)
 
+      if (error.statusCode) {
+        return rep.status(error.statusCode).send({
+          error: error.name || 'Error',
+          message: error.message
+        })
+      }
+
       if (error.validation) {
         return rep.status(400).send({
           error: 'Validation Failed',
