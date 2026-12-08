@@ -4,7 +4,8 @@ import {
   DeliveryStatus,
   FleetTransportType,
   ParcelStatus,
-  PhysicalVehicleStatus
+  PhysicalVehicleStatus,
+  VehicleType
 } from '@prisma/client'
 import {
   CancelDeliveryBody,
@@ -13,6 +14,7 @@ import {
 } from './schema.js'
 import { storeFleetTransport } from '#modules/fleet-transports/service.js'
 import { assertDeliveryTransition } from './state-machine.js'
+import { queueAllocatorDelivery } from './utils/queue-allocator.js'
 
 export async function generateDeliveryCode(
   fastify: FastifyInstance
@@ -37,7 +39,7 @@ export async function generateDeliveryCode(
   return `${datePrefix}-${sequenceNumber}`
 }
 
-async function getFacilityWithGeo(
+export async function getFacilityWithGeo(
   fastify: FastifyInstance,
   facilityId: number
 ) {
@@ -58,7 +60,7 @@ async function getFacilityWithGeo(
   return facilityRaw || null
 }
 
-async function getFacilitySectorsWithGeo(
+export async function getFacilitySectorsWithGeo(
   fastify: FastifyInstance,
   facilityId: number
 ) {
@@ -75,50 +77,22 @@ async function getFacilitySectorsWithGeo(
   `
 }
 
-async function getAvailablePhysicalVehicles(
+export async function getAvailablePhysicalVehicles(
   fastify: FastifyInstance,
   facilityId: number
 ) {
   return await fastify.prisma.physicalVehicle.findMany({
     where: {
       assignedFacilityId: facilityId,
-      status: PhysicalVehicleStatus.Available
+      status: PhysicalVehicleStatus.Available,
+      vehicleProfile: {
+        type: {
+          in: [VehicleType.Motorcycle, VehicleType.Van]
+        }
+      }
     },
     include: { vehicleProfile: true }
   })
-}
-
-async function getSectorDeliveryAggregates(
-  fastify: FastifyInstance,
-  facilityId: number,
-  sectorIds: number[]
-) {
-  if (sectorIds.length === 0) return []
-
-  return await fastify.prisma.$queryRaw<
-    Array<{
-      destinationSectorId: number
-      totalCount: number
-      totalWeightGrams: number
-      totalCbm: number
-      totalDeclaredValue: number
-      parcelIds: number[]
-    }>
-  >`
-    SELECT 
-      "destination_sector_id" AS "destinationSectorId",
-      COUNT(id)::int AS "totalCount",
-      SUM(weight_grams)::int AS "totalWeightGrams",
-      SUM(calculated_cbm)::float AS "totalCbm",
-      SUM(declared_value)::float AS "totalDeclaredValue",
-      array_agg(id) AS "parcelIds" 
-    FROM parcels
-    WHERE status = 'arrived_at_destination_hub'::parcel_status
-      AND current_facility_id = ${facilityId}
-      AND destination_sector_id = ANY(${sectorIds})
-      AND delivery_id IS NULL
-    GROUP BY "destination_sector_id"
-  `
 }
 
 export interface SectorAggregate {
@@ -143,49 +117,7 @@ export interface PhysicalVehicleWithProfile {
   }
 }
 
-function buildSectorDeliveryQueue(
-  sectorAggregates: SectorAggregate[],
-  physicalVehicles: PhysicalVehicleWithProfile[]
-) {
-  const assignedVehicleIds = new Set<number>()
-
-  return sectorAggregates.map((sectorAgg) => {
-    const sectorWeight = sectorAgg.totalWeightGrams ?? 0
-    const sectorVolume = sectorAgg.totalCbm ?? 0
-
-    const eligibleVehicles = physicalVehicles.filter((vehicle) => {
-      if (assignedVehicleIds.has(vehicle.id)) return false
-      const profile = vehicle.vehicleProfile
-      return (
-        profile.maxWeightCapacityG >= sectorWeight &&
-        profile.maxUsableVolumeCbm >= sectorVolume
-      )
-    })
-
-    eligibleVehicles.sort(
-      (a, b) =>
-        a.vehicleProfile.maxWeightCapacityG -
-        b.vehicleProfile.maxWeightCapacityG
-    )
-
-    const selectedVehicle = eligibleVehicles[0] || null
-    if (selectedVehicle) {
-      assignedVehicleIds.add(selectedVehicle.id)
-    }
-
-    return {
-      originSectorId: sectorAgg.destinationSectorId,
-      totalCount: sectorAgg.totalCount,
-      totalWeightGrams: sectorWeight,
-      totalCbm: Number(sectorVolume.toFixed(4)),
-      totalDeclaredValue: sectorAgg.totalDeclaredValue,
-      parcelIds: sectorAgg.parcelIds,
-      selectedVehicle
-    }
-  })
-}
-
-async function getPendingHubParcels(
+async function getParcelsBySector(
   fastify: FastifyInstance,
   facilityId: number,
   sectorIds: number[]
@@ -200,6 +132,7 @@ async function getPendingHubParcels(
       status: string
       weightGrams: number
       calculatedCbm: number
+      declaredValue: number | string | null
       customerName: string
       location: { coordinates: [number, number] } | null
     }>
@@ -208,16 +141,21 @@ async function getPendingHubParcels(
       p.id, 
       p.tracking_number AS "trackingNumber", 
       p.destination_sector_id AS "destinationSectorId",
-      p.status,
       p.weight_grams AS "weightGrams",
       p.calculated_cbm AS "calculatedCbm",
+      p.declared_value AS "declaredValue",
       p.recipient_name AS "customerName",
+      p.status,
+      p.created_at AS "createdAt",
       ST_AsGeoJSON(p.recipient_location)::json AS "location" 
     FROM parcels p
     WHERE p.status = 'arrived_at_destination_hub'::parcel_status
       AND p.current_facility_id = ${facilityId}
-      AND p.destination_sector_id = ANY(${sectorIds})
+      AND p.destination_facility_id = ${facilityId}
+      AND p.manifest_id IS NOT NULL
       AND p.delivery_id IS NULL
+      AND p.destination_sector_id = ANY(${sectorIds})
+    ORDER BY p.destination_sector_id ASC, p.created_at ASC
   `
 
   return pendingParcelsRaw.map((p) => ({
@@ -235,31 +173,71 @@ export async function indexDeliveries(
   const sectorsRaw = await getFacilitySectorsWithGeo(fastify, facilityId)
 
   const facility = { ...facilityRaw, sectors: sectorsRaw }
-
   const sectorIds = sectorsRaw.map((s) => s.id)
 
-  const sectorAggregates = await getSectorDeliveryAggregates(
-    fastify,
-    facilityId,
-    sectorIds
-  )
+  if (sectorIds.length === 0) {
+    return {
+      facility,
+      availableVehicles: [],
+      queue: [],
+      pendingParcels: []
+    }
+  }
 
-  const availableVehicles = await getAvailablePhysicalVehicles(
+  // Fetch available physical vehicles sorted by capacity (smallest first or largest first based on strategy)
+  const physicalVehicles = await getAvailablePhysicalVehicles(
     fastify,
     facilityId
   )
 
-  const queue = buildSectorDeliveryQueue(sectorAggregates, availableVehicles)
-
-  const pendingParcels = await getPendingHubParcels(
-    fastify,
-    facilityId,
-    sectorIds
+  // Sort vehicles by capacity ascending so smaller vehicles (e.g. Motorcycles) are utilized first
+  physicalVehicles.sort(
+    (a, b) =>
+      a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
   )
+
+  // Fetch all eligible parcels for delivery across these sectors, prioritized by FIFO (created_at ASC)
+  const eligibleParcelsRaw: any[] = await fastify.prisma.$queryRaw`
+    SELECT 
+      p.id,
+      p.tracking_number AS "trackingNumber",
+      p.destination_sector_id AS "destinationSectorId",
+      p.weight_grams AS "weightGrams",
+      p.calculated_cbm AS "calculatedCbm",
+      p.declared_value AS "declaredValue",
+      p.status,
+      p.created_at AS "createdAt",
+      p.recipient_name AS "customerName",
+      ST_AsGeoJSON(p.recipient_location)::json AS "location"
+    FROM parcels p
+    WHERE p.status = 'in_cargo'::parcel_status
+      AND p.current_facility_id = ${facilityId}
+      AND p.destination_facility_id = ${facilityId}
+      AND p.manifest_id IS NOT NULL
+      AND p.delivery_id IS NULL
+      AND p.destination_sector_id = ANY(${sectorIds})
+    ORDER BY p.destination_sector_id ASC, p.created_at ASC
+  `
+
+  // Group parcels by destination sector
+  const parcelsBySector: Record<number, any[]> = {}
+  eligibleParcelsRaw.forEach((p) => {
+    if (!parcelsBySector[p.destinationSectorId]) {
+      parcelsBySector[p.destinationSectorId] = []
+    }
+    parcelsBySector[p.destinationSectorId].push(p)
+  })
+
+  const queue = queueAllocatorDelivery(parcelsBySector, physicalVehicles)
+
+  const pendingParcels = eligibleParcelsRaw.map((p) => ({
+    ...p,
+    location: p.location?.coordinates || null
+  }))
 
   return {
     facility,
-    availableVehicles,
+    availableVehicles: physicalVehicles,
     queue,
     pendingParcels
   }

@@ -9,6 +9,7 @@ import {
   Facility,
   FacilityType,
   FleetTransportType,
+  LinehaulStatus,
   ManifestStatus,
   MasterBagStatus,
   ParcelStatus,
@@ -449,8 +450,8 @@ describe('Fleet Transport Domain', () => {
         })
       })
 
-      describe('State Transition: Dispatched (For LineHaul)', () => {
-        describe('State Transition: Dispatched (For LineHaul - Outbound: Origin Root to Intermediate Root (Inbound))', () => {
+      describe('State Transition: Dispatched (For Linehaul)', () => {
+        describe('State Transition: Dispatched (For Linehaul - Outbound: Origin Root to Intermediate Root (Inbound))', () => {
           test('PATCH /api/v1/fleet-transports/:id/dispatch: successfully dispatches an origin root line-haul transport and transitions parcels to DepartedFromOriginHub', async () => {
             const { courier } = await createCourier(app, {
               currentFacilityId: facility.id
@@ -489,12 +490,14 @@ describe('Fleet Transport Domain', () => {
                 sortingBatchId: sortingBatch.id,
                 currentFacilityId: facility.id,
                 nextFacilityId: intermediateFacility.id,
-                status: MasterBagStatus.Sealed
+                status: MasterBagStatus.Sealed,
+                totalWeight: 4000,
+                totalCbm: 0.12
               }
             })
 
             const parcel = await createParcel(app, {
-              status: ParcelStatus.Bagged,
+              status: ParcelStatus.DepartedFromOriginHub,
               masterBagId: masterBag.id,
               originFacilityId: facility.id,
               destinationFacilityId: intermediateFacility.id,
@@ -507,14 +510,28 @@ describe('Fleet Transport Domain', () => {
                 vehicleId: vehicle.id,
                 courierId: courier.id,
                 networkLegId: networkLeg.id,
-                scheduledFor: FleetTransportType.LineHaul,
+                scheduledFor: FleetTransportType.Linehaul,
                 scheduledTime: new Date()
+              }
+            })
+
+            // Create the associated Linehaul record matching module structure
+            await app.prisma.linehaul.create({
+              data: {
+                code: 'LNH-20261005-ORIG',
+                fleetTransportId: fleetTransport.id,
+                currentWeightGrams: 4000,
+                currentVolumeCbm: 0.12,
+                status: LinehaulStatus.Scheduled
               }
             })
 
             await app.prisma.masterBag.update({
               where: { id: masterBag.id },
-              data: { fleetTransportId: fleetTransport.id }
+              data: {
+                fleetTransportId: fleetTransport.id,
+                status: MasterBagStatus.Dispatched
+              }
             })
 
             const response = await app.inject({
@@ -529,7 +546,7 @@ describe('Fleet Transport Domain', () => {
             expect(body.message).toBe(
               'Fleet Transport dispatched successfully.'
             )
-            expect(body.data.scheduledFor).toBe(FleetTransportType.LineHaul)
+            expect(body.data.scheduledFor).toBe(FleetTransportType.Linehaul)
 
             const dbTransport =
               await app.prisma.fleetTransport.findUniqueOrThrow({
@@ -553,7 +570,7 @@ describe('Fleet Transport Domain', () => {
           })
         })
 
-        describe('State Transition: Dispatched (For LineHaul - Outbound: Intermediate Hub to Next Hub (inbound))', () => {
+        describe('State Transition: Dispatched (For Linehaul - Outbound: Intermediate Hub to Next Hub (inbound))', () => {
           test('PATCH /api/v1/fleet-transports/:id/dispatch: successfully dispatches an intermediate hub line-haul transport and transitions parcels to DepartedFromHub', async () => {
             const { courier } = await createCourier(app)
 
@@ -607,13 +624,15 @@ describe('Fleet Transport Domain', () => {
                 sortingBatchId: sortingBatch.id,
                 currentFacilityId: intermediateHub.id,
                 nextFacilityId: destinationBranch.id,
-                status: MasterBagStatus.Sealed
+                status: MasterBagStatus.Sealed,
+                totalWeight: 3000,
+                totalCbm: 0.1
               }
             })
 
             // Parcel whose origin is originGateway, but is currently at intermediateHub
             const parcel = await createParcel(app, {
-              status: ParcelStatus.Bagged,
+              status: ParcelStatus.DepartedFromHub,
               masterBagId: masterBag.id,
               originFacilityId: originGateway.id,
               destinationFacilityId: destinationBranch.id,
@@ -626,14 +645,28 @@ describe('Fleet Transport Domain', () => {
                 vehicleId: vehicle.id,
                 courierId: courier.id,
                 networkLegId: networkLeg.id,
-                scheduledFor: FleetTransportType.LineHaul,
+                scheduledFor: FleetTransportType.Linehaul,
                 scheduledTime: new Date()
+              }
+            })
+
+            // Create the associated Linehaul record using our module logic
+            await app.prisma.linehaul.create({
+              data: {
+                code: 'LNH-20261005-REF',
+                fleetTransportId: fleetTransport.id,
+                currentWeightGrams: 3000,
+                currentVolumeCbm: 0.1,
+                status: LinehaulStatus.Scheduled
               }
             })
 
             await app.prisma.masterBag.update({
               where: { id: masterBag.id },
-              data: { fleetTransportId: fleetTransport.id }
+              data: {
+                fleetTransportId: fleetTransport.id,
+                status: MasterBagStatus.Dispatched
+              }
             })
 
             const response = await app.inject({
@@ -648,7 +681,7 @@ describe('Fleet Transport Domain', () => {
             expect(body.message).toBe(
               'Fleet Transport dispatched successfully.'
             )
-            expect(body.data.scheduledFor).toBe(FleetTransportType.LineHaul)
+            expect(body.data.scheduledFor).toBe(FleetTransportType.Linehaul)
 
             const dbMasterBag = await app.prisma.masterBag.findUniqueOrThrow({
               where: { id: masterBag.id }

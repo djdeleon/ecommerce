@@ -452,7 +452,7 @@ export async function dispatchFleetTransport(
   }
 
   if (
-    fleetTransport.scheduledFor === FleetTransportType.LineHaul &&
+    fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
     !fleetTransport.networkLegId
   ) {
     throw Error(
@@ -461,7 +461,7 @@ export async function dispatchFleetTransport(
   }
 
   if (
-    fleetTransport.scheduledFor === FleetTransportType.LineHaul &&
+    fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
     fleetTransport.masterBags.length === 0
   ) {
     throw Error(
@@ -615,7 +615,7 @@ export async function departFleetTransport(
     throw { statusCode: 404, message: 'Schedule not found.' }
   }
 
-  if (schedule.scheduledFor === 'LineHaul') {
+  if (schedule.scheduledFor === 'Linehaul') {
     if (!schedule.networkLeg) {
       throw {
         statusCode: 400,
@@ -718,7 +718,7 @@ export async function departFleetTransport(
       message: 'Line-Haul departure confirmed and transit route loaded!',
       data: {
         status: 'InTransit',
-        type: 'LineHaul',
+        type: 'Linehaul',
         route: routeGeometry,
         distanceMeters: schedule.networkLeg.distanceMtr || 0,
         durationSeconds: schedule.networkLeg.baseTransitDuration || 0,

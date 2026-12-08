@@ -12,7 +12,6 @@ export const deliveries = {
   show: createPath('/api/v1/deliveries/:code'),
   update: createPath('/api/v1/deliveries/:code'),
   delete: createPath('/api/v1/deliveries/:code'),
-
   distribute: createPath('/api/v1/deliveries/:code/distribute'),
   complete: createPath('/api/v1/deliveries/:code/complete'),
   cancel: createPath('/api/v1/deliveries/:code/cancel')

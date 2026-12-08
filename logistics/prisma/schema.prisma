@@ -117,6 +117,13 @@ enum ManifestStatus {
   Cancelled    @map("cancelled")
 }
 
+enum LinehaulStatus {
+  Scheduled    @map("scheduled")
+  InTransit    @map("in_transit")
+  Completed    @map("completed")
+  Cancelled    @map("cancelled")
+}
+
 enum DeliveryStatus {
   Scheduled    @map("scheduled")
   Distributing @map("distributing")
@@ -126,7 +133,7 @@ enum DeliveryStatus {
 
 enum FleetTransportType {
   Manifest     @map("manifest")
-  LineHaul     @map("line_haul")
+  Linehaul     @map("linehaul")
   Delivery     @map("delivery")
 }
 
@@ -339,10 +346,31 @@ model FleetTransport {
   updatedAt              DateTime             @updatedAt @map("updated_at")
 
   manifest               Manifest?
-  masterBags             MasterBag[]
+  linehaul               Linehaul?
   delivery               Delivery?
+  masterBags             MasterBag[]
 
   @@map("fleet_transports")
+}
+
+model Linehaul {
+  id                     Int                   @id @default(autoincrement())
+
+  fleetTransportId       Int                   @unique @map("fleet_transport_id")
+  fleetTransport         FleetTransport        @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
+
+  code                   String                @unique // e.g., "LNH-20261005-001"
+  status                 LinehaulStatus        @default(Scheduled)
+
+  currentWeightGrams     Int                   @default(0)
+  currentVolumeCbm       Float                 @default(0.0)
+
+  createdAt              DateTime              @default(now()) @map("created_at")
+  updatedAt              DateTime              @updatedAt @map("updated_at")
+
+  parcels                Parcel[]
+
+  @@map("linehauls")
 }
 
 model SortingBatch {
@@ -645,12 +673,11 @@ model Parcel {
 
   originFacilityId      Int?                  @map("origin_facility_id")
   originFacility        Facility?             @relation("OriginFacility", fields: [originFacilityId], references: [id], onDelete: Restrict)
-
+  currentFacilityId     Int?                  @map("current_facility_id")
+  currentFacility       Facility?             @relation("CurrentFacility", fields: [currentFacilityId], references: [id], onDelete: Restrict)
   destinationFacilityId Int?                  @map("destination_facility_id")
   destinationFacility   Facility?             @relation("DestinationFacility", fields: [destinationFacilityId], references: [id], onDelete: Restrict)
 
-  currentFacilityId     Int?                  @map("current_facility_id")
-  currentFacility       Facility?             @relation("CurrentFacility", fields: [currentFacilityId], references: [id], onDelete: Restrict)
 
   sortingCode           String                @db.VarChar(50) @map("sorting_code")
   routingPipeline       String                @map("routing_pipeline")
@@ -672,6 +699,12 @@ model Parcel {
   manifestId            Int?                  @map("manifest_id")
   manifest              Manifest?             @relation(fields: [manifestId], references: [id], onDelete: SetNull)
 
+  linehaulId            Int?                  @map("linehaul_id")
+  linehaul              Linehaul?             @relation(fields: [linehaulId], references: [id], onDelete: SetNull)
+
+  deliveryId            Int?                  @map("delivery_id")
+  delivery              Delivery?             @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
+
   masterBagId           Int?                  @map("master_bag_id")
   masterBag             MasterBag?            @relation(fields: [masterBagId], references: [id], onDelete: SetNull)
 
@@ -680,9 +713,6 @@ model Parcel {
   sortingBatch          SortingBatch?         @relation(fields: [sortingBatchId], references: [id], onDelete: Restrict)
 
   auditLog              ParcelAuditLog?
-
-  deliveryId            Int?                  @map("delivery_id")
-  delivery              Delivery?             @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
 
   routingPipelines      ParcelFacilityPipeline[]
 

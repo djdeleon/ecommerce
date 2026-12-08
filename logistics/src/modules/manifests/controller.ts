@@ -1,12 +1,10 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import {
   accumulateManifest,
-  arriveManifest,
   cancelManifest,
   completeManifest,
   createManifest,
   deleteManifest,
-  dispatchManifest,
   indexManifest,
   showManifest,
   updateManifest
@@ -65,16 +63,6 @@ export async function updateManifestHandler(
   })
 }
 
-export async function dispatchManifestHandler(
-  request: FastifyRequest<{ Params: ManifestParams }>,
-  reply: FastifyReply
-) {
-  return reply.send({
-    message: 'Manifest dispatched successfully.',
-    data: await dispatchManifest(request.server, request.params.code)
-  })
-}
-
 export async function accumulateManifestHandler(
   request: FastifyRequest<{ Params: ManifestParams }>,
   reply: FastifyReply
@@ -92,16 +80,6 @@ export async function completeManifestHandler(
   return reply.send({
     message: 'Manifest completed successfully.',
     data: await completeManifest(request.server, request.params.code)
-  })
-}
-
-export async function arriveManifestHandler(
-  request: FastifyRequest<{ Params: ManifestParams }>,
-  reply: FastifyReply
-) {
-  return reply.send({
-    message: 'Manifest arrived successfully.',
-    data: await arriveManifest(request.server, request.params.code)
   })
 }
 

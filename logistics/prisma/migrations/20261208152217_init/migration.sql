@@ -37,10 +37,13 @@ CREATE TYPE "SortingBatchStatus" AS ENUM ('scheduled', 'active', 'completed', 'c
 CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'accumulating', 'completed', 'cancelled');
 
 -- CreateEnum
+CREATE TYPE "LinehaulStatus" AS ENUM ('scheduled', 'in_transit', 'completed', 'cancelled');
+
+-- CreateEnum
 CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'distributing', 'completed', 'cancelled');
 
 -- CreateEnum
-CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'line_haul', 'delivery');
+CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'linehaul', 'delivery');
 
 -- CreateEnum
 CREATE TYPE "PipelineStatus" AS ENUM ('incoming', 'arrived', 'departed');
@@ -174,6 +177,20 @@ CREATE TABLE "fleet_transports" (
     "updated_at" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "fleet_transports_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "linehauls" (
+    "id" SERIAL NOT NULL,
+    "fleet_transport_id" INTEGER NOT NULL,
+    "code" TEXT NOT NULL,
+    "status" "LinehaulStatus" NOT NULL DEFAULT 'scheduled',
+    "currentWeightGrams" INTEGER NOT NULL DEFAULT 0,
+    "currentVolumeCbm" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "linehauls_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -373,8 +390,8 @@ CREATE TABLE "parcels" (
     "current_sector_id" INTEGER,
     "destination_sector_id" INTEGER NOT NULL,
     "origin_facility_id" INTEGER,
-    "destination_facility_id" INTEGER,
     "current_facility_id" INTEGER,
+    "destination_facility_id" INTEGER,
     "sorting_code" VARCHAR(50) NOT NULL,
     "routing_pipeline" TEXT NOT NULL,
     "recipient_name" TEXT NOT NULL,
@@ -386,9 +403,10 @@ CREATE TABLE "parcels" (
     "assigned_courier_id" INTEGER,
     "status" "parcel_status" NOT NULL DEFAULT 'pending_pickup',
     "manifest_id" INTEGER,
+    "linehaul_id" INTEGER,
+    "delivery_id" INTEGER,
     "master_bag_id" INTEGER,
     "sorting_batch_id" INTEGER,
-    "delivery_id" INTEGER,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -531,6 +549,12 @@ CREATE UNIQUE INDEX "facility_schedules_facility_id_key" ON "facility_schedules"
 CREATE UNIQUE INDEX "transit_matrices_origin_facility_id_destination_facility_id_key" ON "transit_matrices"("origin_facility_id", "destination_facility_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "linehauls_fleet_transport_id_key" ON "linehauls"("fleet_transport_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "linehauls_code_key" ON "linehauls"("code");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "master_bags_code_key" ON "master_bags"("code");
 
 -- CreateIndex
@@ -630,6 +654,9 @@ ALTER TABLE "fleet_transports" ADD CONSTRAINT "fleet_transports_vehicle_id_fkey"
 ALTER TABLE "fleet_transports" ADD CONSTRAINT "fleet_transports_network_leg_id_fkey" FOREIGN KEY ("network_leg_id") REFERENCES "network_legs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "linehauls" ADD CONSTRAINT "linehauls_fleet_transport_id_fkey" FOREIGN KEY ("fleet_transport_id") REFERENCES "fleet_transports"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "sorting_batches" ADD CONSTRAINT "sorting_batches_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -705,10 +732,10 @@ ALTER TABLE "parcels" ADD CONSTRAINT "parcels_destination_sector_id_fkey" FOREIG
 ALTER TABLE "parcels" ADD CONSTRAINT "parcels_origin_facility_id_fkey" FOREIGN KEY ("origin_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "parcels" ADD CONSTRAINT "parcels_destination_facility_id_fkey" FOREIGN KEY ("destination_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "parcels" ADD CONSTRAINT "parcels_current_facility_id_fkey" FOREIGN KEY ("current_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "parcels" ADD CONSTRAINT "parcels_current_facility_id_fkey" FOREIGN KEY ("current_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "parcels" ADD CONSTRAINT "parcels_destination_facility_id_fkey" FOREIGN KEY ("destination_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "parcels" ADD CONSTRAINT "parcels_recipient_barangay_id_fkey" FOREIGN KEY ("recipient_barangay_id") REFERENCES "barangays"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -720,13 +747,16 @@ ALTER TABLE "parcels" ADD CONSTRAINT "parcels_assigned_courier_id_fkey" FOREIGN 
 ALTER TABLE "parcels" ADD CONSTRAINT "parcels_manifest_id_fkey" FOREIGN KEY ("manifest_id") REFERENCES "manifests"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "parcels" ADD CONSTRAINT "parcels_linehaul_id_fkey" FOREIGN KEY ("linehaul_id") REFERENCES "linehauls"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "parcels" ADD CONSTRAINT "parcels_delivery_id_fkey" FOREIGN KEY ("delivery_id") REFERENCES "deliveries"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "parcels" ADD CONSTRAINT "parcels_master_bag_id_fkey" FOREIGN KEY ("master_bag_id") REFERENCES "master_bags"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "parcels" ADD CONSTRAINT "parcels_sorting_batch_id_fkey" FOREIGN KEY ("sorting_batch_id") REFERENCES "sorting_batches"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "parcels" ADD CONSTRAINT "parcels_delivery_id_fkey" FOREIGN KEY ("delivery_id") REFERENCES "deliveries"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "parcel_logs" ADD CONSTRAINT "parcel_logs_parcel_id_fkey" FOREIGN KEY ("parcel_id") REFERENCES "parcels"("id") ON DELETE CASCADE ON UPDATE CASCADE;

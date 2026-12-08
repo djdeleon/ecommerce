@@ -12,12 +12,10 @@ import { userAuth } from '#commons/middlewares/user-auth.js'
 import { manifests } from './paths.js'
 import {
   accumulateManifestHandler,
-  arriveManifestHandler,
   cancelManifestHandler,
   completeManifestHandler,
   createManifestHandler,
   deleteManifestHandler,
-  dispatchManifestHandler,
   indexManifestHandler,
   showManifestHandler,
   updateManifestHandler
@@ -68,30 +66,12 @@ export default async function routes(fastify: FastifyInstance) {
   )
 
   fastify.patch<{ Params: ManifestParams }>(
-    manifests.dispatch.url,
-    {
-      preHandler: [userAuth],
-      schema: ManifestParamsSchema
-    },
-    dispatchManifestHandler
-  )
-
-  fastify.patch<{ Params: ManifestParams }>(
     manifests.complete.url,
     {
       preHandler: [userAuth],
       schema: ManifestParamsSchema
     },
     completeManifestHandler
-  )
-
-  fastify.patch<{ Params: ManifestParams }>(
-    manifests.arrive.url,
-    {
-      preHandler: [userAuth],
-      schema: ManifestParamsSchema
-    },
-    arriveManifestHandler
   )
 
   fastify.patch<{ Params: ManifestParams }>(

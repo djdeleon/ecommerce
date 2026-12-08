@@ -86,7 +86,7 @@ export async function createManifest(
         facilityId: facility.id,
         vehicleId: vehicle.id,
         courierId: courier?.id ?? null,
-        scheduledFor: FleetTransportType.Accumulation,
+        scheduledFor: FleetTransportType.Manifest,
         scheduledTime: new Date('2026-10-21T08:00:00.000Z'),
         ...overrides.fleetTransportOverrides
       }
