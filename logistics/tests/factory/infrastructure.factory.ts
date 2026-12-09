@@ -1,0 +1,422 @@
+import {
+  FacilityType,
+  UserRole,
+  VehicleType,
+  PhysicalVehicleStatus,
+  TransitMode,
+  Facility,
+  MasterBag,
+  PhysicalVehicle,
+  Sector,
+  User
+} from '@prisma/client'
+import { FastifyInstance } from 'fastify'
+import { createCourier } from './courier.factory.js'
+import { createFacility } from './facility.factory.js'
+import { createSector } from './sector.factory.js'
+import { createUser } from './user.factory.js'
+import { createNetworkLeg } from './network-leg.factory.js'
+
+export interface LocalBranchFacilityData extends Facility {
+  localBranchToken: string
+  localBranchSector: Sector
+  vehicles: PhysicalVehicle[]
+  couriers: User[]
+  masterBags: MasterBag[]
+}
+
+export interface MegaGatewayFacilityData extends Facility {
+  megaGatewayToken: string
+  megaGatewaySector: Sector
+}
+
+/**
+ * MAR (Origin Branch) -> MNL (Destination Branch)
+ */
+export async function infrastructureMarMnl(fastify: FastifyInstance) {
+  const { megaGatewayToken, megaGateway, megaGatewaySector } =
+    await megaGatewayFacility(fastify)
+  const { localBranchToken, localBranchData, localBranchSector } =
+    await localBranchFacility(fastify, megaGateway.id)
+  const networkLegRoute = await fastify.prisma.networkLeg.findFirstOrThrow()
+
+  return {
+    originFacility: {
+      ...localBranchData,
+      localBranchToken,
+      localBranchSector
+    } as LocalBranchFacilityData,
+    destinationFacility: {
+      ...megaGateway,
+      megaGatewayToken,
+      megaGatewaySector
+    } as MegaGatewayFacilityData,
+    networkLegRoute
+  }
+}
+
+export async function megaGatewayFacility(fastify: FastifyInstance) {
+  const megaGateway = await createFacility(fastify, {
+    name: 'Manila Sorting Gateway',
+    code: 'GW-MNL-01',
+    address:
+      '659 A. Antonio Villegas St, Ermita, Manila, 1000 Metro Manila, Philippines',
+    type: FacilityType.MegaGateway,
+    longitude: 120.981105,
+    latitude: 14.590152,
+    parentId: null
+  })
+
+  const { token: megaGatewayToken } = await createUser(
+    fastify,
+    UserRole.Manager,
+    {
+      assignedFacilityId: megaGateway.id
+    }
+  )
+
+  await fastify.prisma.region.upsert({
+    where: { id: '1300000000' },
+    update: {},
+    create: { id: '1300000000', name: 'NCR', code: 'NCR' }
+  })
+  const city = await fastify.prisma.city.create({
+    data: {
+      id: '1380600000',
+      name: 'City of Manila',
+      code: 'MNL',
+      provinceId: null
+    }
+  })
+  await fastify.prisma.barangay.create({
+    data: {
+      id: '1380601148',
+      name: 'Barangay 148',
+      code: 'NCR-MTR-MNL-148',
+      cityId: city.id
+    }
+  })
+
+  const megaGatewaySector = await createSector(fastify, {
+    code: 'NCR-MTR-MNL-S01',
+    zone: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [120.997335, 14.618191],
+          [120.996161, 14.620762],
+          [120.993822, 14.622563],
+          [120.997335, 14.618191]
+        ]
+      ]
+    },
+    barangayIds: ['1380601148'],
+    facilityId: megaGateway.id
+  })
+
+  const megaGatewayProfile = await fastify.prisma.vehicleProfile.create({
+    data: {
+      brand: 'Mitsubishi',
+      modelName: 'L300',
+      variant: 'Van',
+      maxWeightCapacityG: 2000000,
+      maxUsableVolumeCbm: 5.0,
+      allocationVolumeTarget: 0.75,
+      lengthMm: 4000,
+      widthMm: 1700,
+      heightMm: 1800,
+      type: VehicleType.Van
+    }
+  })
+
+  await fastify.prisma.physicalVehicle.create({
+    data: {
+      vehicleProfileId: megaGatewayProfile.id,
+      assignedFacilityId: megaGateway.id,
+      status: PhysicalVehicleStatus.Available,
+      plateNumber: 'MNL-001'
+    }
+  })
+
+  await createCourier(fastify, { currentFacilityId: megaGateway.id })
+
+  return {
+    megaGatewayToken,
+    megaGateway,
+    megaGatewaySector
+  }
+}
+
+export async function localBranchFacility(
+  fastify: FastifyInstance,
+  parentId: number
+) {
+  const localBranch = await createFacility(fastify, {
+    name: 'FSTFY Marikina Hub',
+    code: 'BR-MAR-01',
+    address:
+      'Sumulong Highway cor. Shoe Avenue, Marikina City, 1800 Metro Manila, Philippines',
+    type: FacilityType.LocalBranch,
+    longitude: 121.09961,
+    latitude: 14.633084,
+    parentId
+  })
+
+  const { token: localBranchToken } = await createUser(
+    fastify,
+    UserRole.Manager,
+    {
+      assignedFacilityId: localBranch.id
+    }
+  )
+
+  await fastify.prisma.region.upsert({
+    where: { id: '1300000000' },
+    update: {},
+    create: { id: '1300000000', name: 'NCR', code: 'NCR' }
+  })
+  const localBranchCity = await fastify.prisma.city.create({
+    data: {
+      id: '1380700000',
+      name: 'City of Marikina',
+      code: 'MAR',
+      provinceId: null
+    }
+  })
+
+  await fastify.prisma.barangay.create({
+    data: {
+      id: '1380700001',
+      name: 'Barangka',
+      code: 'NCR-MTR-MAR-001',
+      cityId: localBranchCity.id
+    }
+  })
+
+  const localBranchSector = await createSector(fastify, {
+    code: 'S01',
+    zone: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [121.079017, 14.618],
+          [121.081742, 14.623036],
+          [121.097633, 14.619783],
+          [121.079017, 14.618]
+        ]
+      ]
+    },
+    barangayIds: ['1380700001'],
+    facilityId: localBranch.id
+  })
+
+  await createNetworkLeg(fastify, {
+    sourceFacilityId: localBranch.id,
+    destinationFacilityId: parentId,
+    laneCode: 'LEG-MAR-MNL',
+    distanceMtr: 10000,
+    vehicleProfile: VehicleType.Truck,
+    baseTransitDuration: 3600,
+    mode: TransitMode.HighwayLinehaul,
+    route: {
+      type: 'LineString',
+      coordinates: [
+        [120, 14],
+        [121, 15]
+      ]
+    }
+  })
+
+  // 4 Vans
+  const profile = await fastify.prisma.vehicleProfile.create({
+    data: {
+      brand: 'Mitsubishi',
+      modelName: 'L300',
+      variant: 'Van',
+      maxWeightCapacityG: 2000000,
+      maxUsableVolumeCbm: 5.0,
+      allocationVolumeTarget: 0.75,
+      lengthMm: 4000,
+      widthMm: 1700,
+      heightMm: 1800,
+      type: VehicleType.Van
+    }
+  })
+
+  for (let i = 1; i <= 4; i++) {
+    await fastify.prisma.physicalVehicle.create({
+      data: {
+        vehicleProfileId: profile.id,
+        assignedFacilityId: localBranch.id,
+        status: PhysicalVehicleStatus.Available,
+        plateNumber: `SJD-00${i}`
+      }
+    })
+    await createCourier(fastify, {
+      userOverrides: {
+        assignedFacilityId: localBranch.id
+      },
+      currentFacilityId: localBranch.id
+    })
+  }
+
+  // 2 Motorcycles
+  const mcProfile = await fastify.prisma.vehicleProfile.create({
+    data: {
+      brand: 'Honda',
+      modelName: 'Wave',
+      variant: 'Underbone',
+      maxWeightCapacityG: 115000,
+      maxUsableVolumeCbm: 0.007,
+      allocationVolumeTarget: 0.75,
+      lengthMm: 1900,
+      widthMm: 700,
+      heightMm: 1000,
+      type: VehicleType.Motorcycle
+    }
+  })
+
+  for (let i = 1; i <= 2; i++) {
+    await fastify.prisma.physicalVehicle.create({
+      data: {
+        vehicleProfileId: mcProfile.id,
+        assignedFacilityId: localBranch.id,
+        status: PhysicalVehicleStatus.Available,
+        plateNumber: `MC-00${i}`
+      }
+    })
+    await createCourier(fastify, {
+      userOverrides: {
+        assignedFacilityId: localBranch.id
+      },
+      currentFacilityId: localBranch.id
+    })
+  }
+
+  const vehicles = await fastify.prisma.physicalVehicle.findMany({
+    where: { assignedFacilityId: localBranch.id }
+  })
+
+  const couriers = await fastify.prisma.user.findMany({
+    where: { assignedFacilityId: localBranch.id, role: UserRole.Courier },
+    include: { courier: true }
+  })
+
+  await app.prisma.masterBag.create({
+    data: {
+      code: 'BAG-MAR-UNK-001',
+      currentFacilityId: localBranch.id,
+      nextFacilityId: parentId,
+      totalWeight: 5000,
+      totalCbm: 0.15
+    }
+  })
+  const masterBags = await fastify.prisma.masterBag.findMany({
+    where: { currentFacilityId: localBranch.id }
+  })
+
+  const localBranchData = {
+    ...localBranch,
+    vehicles,
+    couriers,
+    masterBags
+  }
+
+  return {
+    localBranchToken,
+    localBranchData,
+    localBranchSector
+  }
+}
+
+async function distributionCenterFacility(
+  fastify: FastifyInstance,
+  parentId: number | null
+) {
+  const distributionCenter = await createFacility(fastify, {
+    name: 'Parañaque DC',
+    code: 'DC-PAR-01',
+    address:
+      'Dr. Santos Avenue (Sucat Road), Barangay San Dionisio, Parañaque City, 1700 Metro Manila, Philippines',
+    type: FacilityType.DistributionCenter,
+    longitude: 120.991452,
+    latitude: 14.50058,
+    parentId
+  })
+
+  const { token } = await createUser(fastify, UserRole.Manager, {
+    assignedFacilityId: distributionCenter.id
+  })
+
+  await fastify.prisma.region.upsert({
+    where: { id: '1300000000' },
+    update: {},
+    create: { id: '1300000000', name: 'NCR', code: 'NCR' }
+  })
+  const origCity = await app.prisma.city.create({
+    data: {
+      id: '1381000000',
+      name: 'City of Parañaque',
+      code: 'PAR',
+      provinceId: null
+    }
+  })
+  // Barangay
+  await app.prisma.barangay.create({
+    data: {
+      id: '1381000010',
+      name: 'Merville',
+      code: 'NCR-MTR-PAR-010',
+      cityId: origCity.id
+    }
+  })
+
+  const distributionCenterSector = await createSector(app, {
+    code: 'NCR-MTR-PAR-S01',
+    zone: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [120.1, 14.1],
+          [120.1, 14.1]
+        ]
+      ]
+    },
+    barangayIds: [
+      '1381000010' // Selected Barangay Merville
+    ],
+    facilityId: distributionCenter.id
+  })
+
+  const megaGatewayProfile = await fastify.prisma.vehicleProfile.create({
+    data: {
+      brand: 'Mitsubishi',
+      modelName: 'L300',
+      variant: 'Van',
+      maxWeightCapacityG: 2000000,
+      maxUsableVolumeCbm: 5.0,
+      allocationVolumeTarget: 0.75,
+      lengthMm: 4000,
+      widthMm: 1700,
+      heightMm: 1800,
+      type: VehicleType.Van
+    }
+  })
+
+  await fastify.prisma.physicalVehicle.create({
+    data: {
+      vehicleProfileId: megaGatewayProfile.id,
+      assignedFacilityId: distributionCenter.id,
+      status: PhysicalVehicleStatus.Available,
+      plateNumber: 'MNL-001'
+    }
+  })
+
+  await createCourier(fastify, { currentFacilityId: distributionCenter.id })
+
+  return {
+    token,
+    distributionCenter,
+    distributionCenterSector
+  }
+}

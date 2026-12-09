@@ -1,124 +1,47 @@
 import { FastifyInstance } from 'fastify'
 import { beforeEach, describe, expect, test } from 'vitest'
 import {
-  FacilityType,
   MasterBagStatus,
-  UserRole,
   PhysicalVehicleStatus,
-  VehicleType,
-  TransitMode,
-  Facility,
   PhysicalVehicle,
   NetworkLeg,
   LinehaulStatus,
   FleetTransportType
 } from '@prisma/client'
-import { createUser } from '#factory/user.factory.js'
-import { createFacility } from '#factory/facility.factory.js'
 import { linehauls } from '#modules/linehaul/paths.js'
-import { createNetworkLeg } from '#factory/network-leg.factory.js'
+import {
+  infrastructureMarMnl,
+  LocalBranchFacilityData,
+  MegaGatewayFacilityData
+} from '#factory/infrastructure.factory.js'
 
 describe('Linehaul Domain', async () => {
   let app: FastifyInstance
-  let sourceFacility: Facility
-  let destinationFacility: Facility
-  let vehicle: PhysicalVehicle
+  let marikina: LocalBranchFacilityData
+  let selectedMarikinaVehicle: PhysicalVehicle
   let networkLeg: NetworkLeg
+  let manila: MegaGatewayFacilityData
   let headers: Record<string, string> = {}
 
   beforeEach(async () => {
     app = globalThis.app
 
-    sourceFacility = await createFacility(app, {
-      name: 'Origin Gateway Hub',
-      code: 'GW-MNL-01',
-      address: 'Manila, Philippines',
-      type: FacilityType.MegaGateway,
-      longitude: 120.981105,
-      latitude: 14.590152,
-      parentId: null
-    })
+    const { originFacility, destinationFacility, networkLegRoute } =
+      await infrastructureMarMnl(app)
 
-    destinationFacility = await createFacility(app, {
-      name: 'Destination Regional Center',
-      code: 'DC-CEB-01',
-      address: 'Cebu, Philippines',
-      type: FacilityType.DistributionCenter,
-      longitude: 123.8854,
-      latitude: 10.3157,
-      parentId: null
-    })
+    marikina = originFacility
+    selectedMarikinaVehicle = originFacility.vehicles[0]
+    networkLeg = networkLegRoute
 
-    const { token: managerToken } = await createUser(app, UserRole.Manager, {
-      assignedFacilityId: sourceFacility.id
-    })
-    headers = { authorization: `Bearer ${managerToken}` }
-
-    const vehicleProfile = await app.prisma.vehicleProfile.create({
-      data: {
-        brand: 'Isuzu',
-        modelName: 'Forward',
-        variant: 'Wing Van',
-        maxWeightCapacityG: 10000000,
-        maxUsableVolumeCbm: 25.0,
-        allocationVolumeTarget: 0.8,
-        lengthMm: 8000,
-        widthMm: 2400,
-        heightMm: 2500,
-        type: VehicleType.Truck
-      }
-    })
-
-    vehicle = await app.prisma.physicalVehicle.create({
-      data: {
-        vehicleProfileId: vehicleProfile.id,
-        assignedFacilityId: sourceFacility.id,
-        status: PhysicalVehicleStatus.Available,
-        plateNumber: 'LNH-9999'
-      }
-    })
-
-    networkLeg = await createNetworkLeg(app, {
-      sourceFacilityId: sourceFacility.id,
-      destinationFacilityId: destinationFacility.id,
-      laneCode: 'MNL-CEB-01',
-      route: {
-        type: 'LineString',
-        coordinates: [
-          [120.981105, 14.590152],
-          [123.8854, 10.3157]
-        ]
-      },
-      distanceMtr: 570000,
-      vehicleProfile: 'Truck',
-      baseTransitDuration: 86400,
-      mode: TransitMode.MaritimeRoro,
-      cutOffTime: '18:00:00'
-    })
+    manila = destinationFacility
+    headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
   })
 
   describe('Linehaul Domain - Module Management', () => {
     test('GET /linehauls (Index): returns facility, network legs, available vehicles, pending master bags, and linehauls', async () => {
-      // Create a sorting batch required for master bags
-      const sortingBatch = await app.prisma.sortingBatch.create({
-        data: {
-          code: 'SB-MNL-20261005-001',
-          facilityId: sourceFacility.id,
-          cutOffTime: new Date('1970-01-01T18:00:00.000Z')
-        }
-      })
-
-      // Create a sealed master bag ready for linehaul dispatch
-      const masterBag = await app.prisma.masterBag.create({
-        data: {
-          code: 'BAG-MNL-CEB-001',
-          sortingBatchId: sortingBatch.id,
-          currentFacilityId: sourceFacility.id,
-          nextFacilityId: destinationFacility.id,
-          status: MasterBagStatus.Sealed,
-          totalWeight: 5000,
-          totalCbm: 0.15
-        }
+      const masterBag = await app.prisma.masterBag.update({
+        where: { id: marikina.masterBags[0].id },
+        data: { status: MasterBagStatus.Sealed }
       })
 
       const response = await app.inject({
@@ -137,14 +60,13 @@ describe('Linehaul Domain', async () => {
       expect(body.data).toHaveProperty('pendingMasterBags')
       expect(body.data).toHaveProperty('linehauls')
 
-      expect(body.data.facility.id).toBe(sourceFacility.id)
-      expect(body.data.facility.code).toBe(sourceFacility.code)
+      expect(body.data.facility.id).toBe(marikina.id)
+      expect(body.data.facility.code).toBe(marikina.code)
 
       expect(body.data.networkLegs).toHaveLength(1)
       expect(body.data.networkLegs[0].id).toBe(networkLeg.id)
 
-      expect(body.data.availableVehicles).toHaveLength(1)
-      expect(body.data.availableVehicles[0].id).toBe(vehicle.id)
+      expect(body.data.availableVehicles).toHaveLength(4)
       expect(body.data.availableVehicles[0].status).toBe(
         PhysicalVehicleStatus.Available
       )
@@ -155,31 +77,16 @@ describe('Linehaul Domain', async () => {
     })
 
     test('POST /linehauls (Store): successfully creates a linehaul, schedules transport, and links master bags', async () => {
-      const sortingBatch = await app.prisma.sortingBatch.create({
-        data: {
-          code: 'SB-MNL-20261005-002',
-          facilityId: sourceFacility.id,
-          cutOffTime: new Date('1970-01-01T18:00:00.000Z')
-        }
-      })
-
-      const masterBag = await app.prisma.masterBag.create({
-        data: {
-          code: 'BAG-MNL-CEB-002',
-          sortingBatchId: sortingBatch.id,
-          currentFacilityId: sourceFacility.id,
-          nextFacilityId: destinationFacility.id,
-          status: MasterBagStatus.Sealed,
-          totalWeight: 4000,
-          totalCbm: 0.1
-        }
+      const masterBag = await app.prisma.masterBag.update({
+        where: { id: marikina.masterBags[0].id },
+        data: { status: MasterBagStatus.Sealed }
       })
 
       const scheduledTimeStr = new Date().toISOString()
       const payload = {
         networkLegId: networkLeg.id,
         courierId: null,
-        vehicleId: vehicle.id,
+        vehicleId: selectedMarikinaVehicle.id,
         currentWeightGrams: 4000,
         currentVolumeCbm: 0.1,
         scheduledTime: scheduledTimeStr,
@@ -216,32 +123,17 @@ describe('Linehaul Domain', async () => {
     })
 
     test('GET /linehauls/:code (Show): successfully retrieves a single linehaul with all relations', async () => {
-      const sortingBatch = await app.prisma.sortingBatch.create({
-        data: {
-          code: 'SB-MNL-20261005-003',
-          facilityId: sourceFacility.id,
-          cutOffTime: new Date('1970-01-01T18:00:00.000Z')
-        }
-      })
-
-      const masterBag = await app.prisma.masterBag.create({
-        data: {
-          code: 'BAG-MNL-CEB-003',
-          sortingBatchId: sortingBatch.id,
-          currentFacilityId: sourceFacility.id,
-          nextFacilityId: destinationFacility.id,
-          status: MasterBagStatus.Sealed,
-          totalWeight: 3000,
-          totalCbm: 0.08
-        }
+      const masterBag = await app.prisma.masterBag.update({
+        where: { id: marikina.masterBags[0].id },
+        data: { status: MasterBagStatus.Sealed }
       })
 
       const fleetTransport = await app.prisma.fleetTransport.create({
         data: {
-          facilityId: sourceFacility.id,
-          vehicleId: vehicle.id,
+          facilityId: marikina.id,
+          vehicleId: selectedMarikinaVehicle.id,
           networkLegId: networkLeg.id,
-          scheduledFor: FleetTransportType.LineHaul,
+          scheduledFor: FleetTransportType.Linehaul,
           scheduledTime: new Date()
         }
       })
@@ -277,8 +169,8 @@ describe('Linehaul Domain', async () => {
     test('PUT /linehauls/:code (Update): successfully updates linehaul data', async () => {
       const fleetTransport = await app.prisma.fleetTransport.create({
         data: {
-          facilityId: sourceFacility.id,
-          vehicleId: vehicle.id,
+          facilityId: marikina.id,
+          vehicleId: selectedMarikinaVehicle.id,
           networkLegId: networkLeg.id,
           scheduledFor: FleetTransportType.Linehaul,
           scheduledTime: new Date()
@@ -324,18 +216,10 @@ describe('Linehaul Domain', async () => {
     })
 
     test('DELETE /linehauls/:code (Delete): successfully deletes linehaul and releases associated master bags', async () => {
-      const sortingBatch = await app.prisma.sortingBatch.create({
-        data: {
-          code: 'SB-MNL-20261005-004',
-          facilityId: sourceFacility.id,
-          cutOffTime: new Date('1970-01-01T18:00:00.000Z')
-        }
-      })
-
       const fleetTransport = await app.prisma.fleetTransport.create({
         data: {
-          facilityId: sourceFacility.id,
-          vehicleId: vehicle.id,
+          facilityId: marikina.id,
+          vehicleId: selectedMarikinaVehicle.id,
           networkLegId: networkLeg.id,
           scheduledFor: FleetTransportType.Linehaul,
           scheduledTime: new Date()
@@ -351,13 +235,12 @@ describe('Linehaul Domain', async () => {
         }
       })
 
-      const masterBag = await app.prisma.masterBag.create({
+      const masterBag = await app.prisma.masterBag.update({
+        where: { id: marikina.masterBags[0].id },
         data: {
-          code: 'BAG-MNL-CEB-004',
-          sortingBatchId: sortingBatch.id,
-          currentFacilityId: sourceFacility.id,
-          nextFacilityId: destinationFacility.id,
-          status: MasterBagStatus.Dispatched,
+          currentFacilityId: marikina.id,
+          nextFacilityId: manila.id,
+          status: MasterBagStatus.Sealed,
           fleetTransportId: fleetTransport.id,
           totalWeight: 5000,
           totalCbm: 0.1

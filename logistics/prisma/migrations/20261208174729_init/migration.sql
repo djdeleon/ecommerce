@@ -28,7 +28,7 @@ CREATE TYPE "VehicleType" AS ENUM ('van', 'truck', 'motorcycle');
 CREATE TYPE "PhysicalVehicleStatus" AS ENUM ('available', 'in_transit', 'maintenance');
 
 -- CreateEnum
-CREATE TYPE "MasterBagStatus" AS ENUM ('open', 'full', 'sealed', 'dispatched', 'delivered', 'unbagged');
+CREATE TYPE "MasterBagStatus" AS ENUM ('open', 'full', 'sealed', 'delivered', 'unbagged');
 
 -- CreateEnum
 CREATE TYPE "SortingBatchStatus" AS ENUM ('scheduled', 'active', 'completed', 'cancelled');
@@ -224,7 +224,7 @@ CREATE TABLE "sorting_batch_logs" (
 CREATE TABLE "master_bags" (
     "id" SERIAL NOT NULL,
     "code" VARCHAR(50) NOT NULL,
-    "sorting_batch_id" INTEGER NOT NULL,
+    "sorting_batch_id" INTEGER,
     "fleet_transport_id" INTEGER,
     "current_facility_id" INTEGER NOT NULL,
     "next_facility_id" INTEGER NOT NULL,

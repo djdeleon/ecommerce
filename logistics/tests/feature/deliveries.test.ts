@@ -1,260 +1,61 @@
 import { FastifyInstance } from 'fastify'
 import { beforeEach, describe, expect, test } from 'vitest'
 import {
-  FacilityType,
   DeliveryStatus,
   ParcelStatus,
-  UserRole,
   PhysicalVehicleStatus,
-  VehicleType,
-  Facility,
   Sector,
   HandoffType,
-  TransitMode
+  PhysicalVehicle,
+  User
 } from '@prisma/client'
-import { createUser } from '#factory/user.factory.js'
-import { createFacility } from '#factory/facility.factory.js'
-import { createSector } from '#factory/sector.factory.js'
-import { createCourier, createParcel } from '#factory'
 import { deliveries } from '#modules/deliveries/paths.js'
 import { createDelivery } from '#factory/delivery.factory.js'
 import { createManifest } from '#factory/manifest.factory.js'
-import { createNetworkLeg } from '#factory/network-leg.factory.js'
+import {
+  LocalBranchFacilityData,
+  MegaGatewayFacilityData,
+  infrastructureMarMnl
+} from '#factory/infrastructure.factory.js'
+import { createParcel } from '#factory'
 
 describe('Delivery Domain', async () => {
   let app: FastifyInstance
-  let megaGateway: Facility
-  let localBranch: Facility
-  let megaGatewaySector: Sector
-  let localBranchSector: Sector
-  let managerLBHeaders: Record<string, string> = {}
-  let managerMGHeaders: Record<string, string> = {}
+  let marikina: LocalBranchFacilityData
+  let selectedMarikinaSector: Sector
+  let selectedMarikinaVehicle: PhysicalVehicle
+  let selectedMarikinaCourier: User
+  let manila: MegaGatewayFacilityData
+  let selectedManilaSector: Sector
+  let headers: Record<string, string> = {}
 
   beforeEach(async () => {
     app = globalThis.app
 
-    /**
-     * MAR (Origin Branch) -> MNL (Destination Branch)
-     */
+    const { originFacility, destinationFacility } =
+      await infrastructureMarMnl(app)
 
-    /**
-     * Setup Distribution Center LineHaul Branch
-     */
-    megaGateway = await createFacility(app, {
-      name: 'Manila Sorting Gateway',
-      code: 'GW-MNL-01',
-      address:
-        '659 A. Antonio Villegas St, Ermita, Manila, 1000 Metro Manila, Philippines',
-      type: FacilityType.MegaGateway,
-      longitude: 120.981105,
-      latitude: 14.590152,
-      parentId: null
-    })
+    marikina = originFacility
+    selectedMarikinaSector = originFacility.localBranchSector
+    selectedMarikinaVehicle = originFacility.vehicles[0]
+    selectedMarikinaCourier = originFacility.couriers[0]
 
-    const { token: managerMGToken } = await createUser(app, UserRole.Manager, {
-      assignedFacilityId: megaGateway.id
-    })
-    managerMGHeaders = { authorization: `Bearer ${managerMGToken}` }
-
-    const city = await app.prisma.city.create({
-      data: {
-        id: '1380600000',
-        name: 'City of Manila',
-        code: 'MNL',
-        provinceId: null
-      }
-    })
-
-    await app.prisma.barangay.create({
-      data: {
-        id: '1380601148',
-        name: 'Barangay 148',
-        code: 'NCR-MTR-MNL-148',
-        cityId: city.id
-      }
-    })
-
-    megaGatewaySector = await createSector(app, {
-      code: 'NCR-MTR-MNL-S01',
-      zone: {
-        type: 'Polygon',
-        coordinates: [
-          [
-            [120.997335, 14.618191],
-            [120.996161, 14.620762],
-            [120.993822, 14.622563],
-            [120.997335, 14.618191]
-          ]
-        ]
-      },
-      barangayIds: ['1380601148'],
-      facilityId: megaGateway.id
-    })
-
-    const megaGatewayProfile = await app.prisma.vehicleProfile.create({
-      data: {
-        brand: 'Mitsubishi',
-        modelName: 'L300',
-        variant: 'Van',
-        maxWeightCapacityG: 2000000,
-        maxUsableVolumeCbm: 5.0,
-        allocationVolumeTarget: 0.75,
-        lengthMm: 4000,
-        widthMm: 1700,
-        heightMm: 1800,
-        type: VehicleType.Van
-      }
-    })
-
-    await app.prisma.physicalVehicle.create({
-      data: {
-        vehicleProfileId: megaGatewayProfile.id,
-        assignedFacilityId: megaGateway.id,
-        status: PhysicalVehicleStatus.Available,
-        plateNumber: 'MNL-001'
-      }
-    })
-    await createCourier(app, { currentFacilityId: megaGateway.id })
-
-    /**
-     * Setup Local Branch
-     */
-    localBranch = await createFacility(app, {
-      name: 'FSTFY Marikina Hub',
-      code: 'BR-MAR-01',
-      address:
-        'Sumulong Highway cor. Shoe Avenue, Marikina City, 1800 Metro Manila, Philippines',
-      type: FacilityType.LocalBranch,
-      longitude: 121.09961,
-      latitude: 14.633084,
-      parentId: megaGateway.id
-    })
-
-    const { token: managerLBToken } = await createUser(app, UserRole.Manager, {
-      assignedFacilityId: localBranch.id
-    })
-    managerLBHeaders = { authorization: `Bearer ${managerLBToken}` }
-
-    const lbCity = await app.prisma.city.create({
-      data: {
-        id: '1380700000',
-        name: 'City of Marikina',
-        code: 'MAR',
-        provinceId: null
-      }
-    })
-
-    await app.prisma.barangay.create({
-      data: {
-        id: '1380700001',
-        name: 'Barangka',
-        code: 'NCR-MTR-MAR-001',
-        cityId: lbCity.id
-      }
-    })
-
-    localBranchSector = await createSector(app, {
-      code: 'S01',
-      zone: {
-        type: 'Polygon',
-        coordinates: [
-          [
-            [121.079017, 14.618],
-            [121.081742, 14.623036],
-            [121.097633, 14.619783],
-            [121.079017, 14.618]
-          ]
-        ]
-      },
-      barangayIds: ['1380700001'],
-      facilityId: localBranch.id
-    })
-
-    await createNetworkLeg(app, {
-      sourceFacilityId: localBranch.id,
-      destinationFacilityId: megaGateway.id,
-      laneCode: 'LEG-MAR-MNL',
-      distanceMtr: 10000,
-      vehicleProfile: VehicleType.Truck,
-      baseTransitDuration: 3600,
-      mode: TransitMode.HighwayLinehaul,
-      route: {
-        type: 'LineString',
-        coordinates: [
-          [120, 14],
-          [121, 15]
-        ]
-      }
-    })
-
-    // 4 Vans
-    const profile = await app.prisma.vehicleProfile.create({
-      data: {
-        brand: 'Mitsubishi',
-        modelName: 'L300',
-        variant: 'Van',
-        maxWeightCapacityG: 2000000,
-        maxUsableVolumeCbm: 5.0,
-        allocationVolumeTarget: 0.75,
-        lengthMm: 4000,
-        widthMm: 1700,
-        heightMm: 1800,
-        type: VehicleType.Van
-      }
-    })
-
-    for (let i = 1; i <= 4; i++) {
-      await app.prisma.physicalVehicle.create({
-        data: {
-          vehicleProfileId: profile.id,
-          assignedFacilityId: localBranch.id,
-          status: PhysicalVehicleStatus.Available,
-          plateNumber: `SJD-00${i}`
-        }
-      })
-      await createCourier(app, { currentFacilityId: localBranch.id })
-    }
-
-    // 2 Motorcycles
-    const mcProfile = await app.prisma.vehicleProfile.create({
-      data: {
-        brand: 'Honda',
-        modelName: 'Wave',
-        variant: 'Underbone',
-        maxWeightCapacityG: 115000,
-        maxUsableVolumeCbm: 0.007,
-        allocationVolumeTarget: 0.75,
-        lengthMm: 1900,
-        widthMm: 700,
-        heightMm: 1000,
-        type: VehicleType.Motorcycle
-      }
-    })
-
-    for (let i = 1; i <= 2; i++) {
-      await app.prisma.physicalVehicle.create({
-        data: {
-          vehicleProfileId: mcProfile.id,
-          assignedFacilityId: localBranch.id,
-          status: PhysicalVehicleStatus.Available,
-          plateNumber: `MC-00${i}`
-        }
-      })
-      await createCourier(app, { currentFacilityId: localBranch.id })
-    }
+    manila = destinationFacility
+    selectedManilaSector = destinationFacility.megaGatewaySector
+    headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
   })
 
   describe('Delivery Domain - Module Management', () => {
     test('GET /deliveries (Index): returns facility, available vehicles, queue, and pending parcels', async () => {
       const { parcelIds } = await createManifest(app, {
-        facilityId: megaGateway.id,
+        facilityId: marikina.id,
         parcelOverrides: {
           parcelAmount: 1,
-          originFacilityId: megaGateway.id,
-          currentFacilityId: localBranch.id,
-          destinationFacilityId: localBranch.id,
-          originSectorId: megaGatewaySector.id,
-          destinationSectorId: localBranchSector.id,
+          originFacilityId: marikina.id,
+          currentFacilityId: manila.id,
+          destinationFacilityId: manila.id,
+          originSectorId: selectedMarikinaSector.id,
+          destinationSectorId: selectedManilaSector.id,
           handoffType: HandoffType.CourierPickup,
           status: ParcelStatus.InCargo,
           weightGrams: 2000,
@@ -262,14 +63,16 @@ describe('Delivery Domain', async () => {
           deliveryId: null
         },
         fleetTransportOverrides: {
-          facilityId: megaGateway.id
+          facilityId: marikina.id,
+          vehicleId: selectedMarikinaVehicle.id,
+          courierId: selectedMarikinaCourier.id
         }
       })
 
       const response = await app.inject({
         method: 'GET',
         url: deliveries.index,
-        headers: managerLBHeaders
+        headers: { authorization: `Bearer ${manila.megaGatewayToken}` }
       })
 
       const body = response.json()
@@ -281,18 +84,18 @@ describe('Delivery Domain', async () => {
       expect(body.data).toHaveProperty('queue')
       expect(body.data).toHaveProperty('pendingParcels')
 
-      expect(body.data.facility.id).toBe(localBranch.id)
-      expect(body.data.facility.code).toBe(localBranch.code)
+      expect(body.data.facility.id).toBe(manila.id)
+      expect(body.data.facility.code).toBe(manila.code)
       expect(body.data.facility.sectors).toHaveLength(1)
 
-      expect(body.data.availableVehicles).toHaveLength(6)
+      expect(body.data.availableVehicles).toHaveLength(1)
       expect(body.data.availableVehicles[0].status).toBe(
         PhysicalVehicleStatus.Available
       )
 
       expect(body.data.queue).toHaveLength(1)
       expect(body.data.queue[0]).toMatchObject({
-        destinationSectorId: localBranchSector.id,
+        destinationSectorId: selectedManilaSector.id,
         totalCount: 1,
         totalWeightGrams: 2000,
         totalCbm: 0.0001
@@ -305,7 +108,7 @@ describe('Delivery Domain', async () => {
       expect(body.data.pendingParcels).toHaveLength(1)
       expect(body.data.pendingParcels[0]).toMatchObject({
         id: parcelIds[0],
-        destinationSectorId: localBranchSector.id,
+        destinationSectorId: selectedManilaSector.id,
         status: 'in_cargo',
         weightGrams: 2000,
         calculatedCbm: 0.0001
@@ -313,21 +116,12 @@ describe('Delivery Domain', async () => {
     })
 
     test('POST /deliveries (Store): successfully creates a delivery, schedules transport, and links parcels', async () => {
-      // Grab an available van and courier for Manifest A
-      const vehicle = await app.prisma.physicalVehicle.findFirstOrThrow({
-        where: {
-          assignedFacilityId: localBranch.id,
-          status: PhysicalVehicleStatus.Available
-        }
-      })
-      const courier = await app.prisma.courier.findFirstOrThrow()
-
       const parcel = await createParcel(app, {
-        originFacilityId: megaGateway.id,
-        currentFacilityId: localBranch.id,
-        destinationFacilityId: localBranch.id,
-        originSectorId: megaGatewaySector.id,
-        destinationSectorId: localBranchSector.id,
+        originFacilityId: manila.id,
+        currentFacilityId: marikina.id,
+        destinationFacilityId: marikina.id,
+        originSectorId: selectedManilaSector.id,
+        destinationSectorId: selectedMarikinaSector.id,
         handoffType: HandoffType.CourierPickup,
         status: ParcelStatus.ArrivedAtDestinationHub,
         weightGrams: 2000,
@@ -336,9 +130,9 @@ describe('Delivery Domain', async () => {
 
       const scheduledTimeStr = new Date().toISOString()
       const payload = {
-        sectorId: localBranchSector.id,
-        vehicleId: vehicle.id,
-        courierId: courier.id,
+        sectorId: selectedMarikinaSector.id,
+        vehicleId: selectedMarikinaVehicle.id,
+        courierId: selectedMarikinaCourier.id,
         currentWeightGrams: 2000,
         currentVolumeCbm: 0.0075,
         scheduledTime: scheduledTimeStr,
@@ -348,7 +142,7 @@ describe('Delivery Domain', async () => {
       const response = await app.inject({
         method: 'POST',
         url: deliveries.store,
-        headers: managerLBHeaders,
+        headers,
         body: payload
       })
 
@@ -374,11 +168,11 @@ describe('Delivery Domain', async () => {
       const { delivery } = await createDelivery(app, {
         parcelAmount: 1,
         parcelOverrides: {
-          originFacilityId: megaGateway.id,
-          currentFacilityId: localBranch.id,
-          destinationFacilityId: localBranch.id,
-          originSectorId: megaGatewaySector.id,
-          destinationSectorId: localBranchSector.id,
+          originFacilityId: manila.id,
+          currentFacilityId: marikina.id,
+          destinationFacilityId: marikina.id,
+          originSectorId: selectedManilaSector.id,
+          destinationSectorId: selectedMarikinaSector.id,
           handoffType: HandoffType.CourierPickup,
           status: ParcelStatus.Delivered
         },
@@ -393,7 +187,7 @@ describe('Delivery Domain', async () => {
       const response = await app.inject({
         method: 'GET',
         url: deliveries.show(delivery.code),
-        headers: managerLBHeaders
+        headers
       })
 
       const body = response.json()
@@ -410,11 +204,11 @@ describe('Delivery Domain', async () => {
       const { delivery } = await createDelivery(app, {
         parcelAmount: 1,
         parcelOverrides: {
-          originFacilityId: megaGateway.id,
-          currentFacilityId: localBranch.id,
-          destinationFacilityId: localBranch.id,
-          originSectorId: megaGatewaySector.id,
-          destinationSectorId: localBranchSector.id,
+          originFacilityId: manila.id,
+          currentFacilityId: marikina.id,
+          destinationFacilityId: marikina.id,
+          originSectorId: selectedMarikinaSector.id,
+          destinationSectorId: selectedManilaSector.id,
           handoffType: HandoffType.CourierPickup
         },
         deliveryOverrides: {
@@ -434,7 +228,7 @@ describe('Delivery Domain', async () => {
       const response = await app.inject({
         method: 'PUT',
         url: deliveries.update(delivery.code),
-        headers: managerLBHeaders,
+        headers,
         body: updatePayload
       })
 
@@ -459,11 +253,11 @@ describe('Delivery Domain', async () => {
       const { delivery, parcelIds } = await createDelivery(app, {
         parcelAmount: 1,
         parcelOverrides: {
-          originFacilityId: megaGateway.id,
-          currentFacilityId: localBranch.id,
-          destinationFacilityId: localBranch.id,
-          originSectorId: megaGatewaySector.id,
-          destinationSectorId: localBranchSector.id,
+          originFacilityId: manila.id,
+          currentFacilityId: marikina.id,
+          destinationFacilityId: marikina.id,
+          originSectorId: selectedManilaSector.id,
+          destinationSectorId: selectedMarikinaSector.id,
           handoffType: HandoffType.CourierPickup
         },
         deliveryOverrides: {
@@ -477,7 +271,7 @@ describe('Delivery Domain', async () => {
       const response = await app.inject({
         method: 'DELETE',
         url: deliveries.delete(delivery.code),
-        headers: managerLBHeaders
+        headers
       })
 
       const body = response.json()
@@ -501,23 +295,19 @@ describe('Delivery Domain', async () => {
 
   describe('Delivery Domain - Lifecycle State Machine Transitions', () => {
     test('PATCH /deliveries/:code/distribute: dispatches delivery, updates status to Distributing, parcels to OutForDelivery', async () => {
-      const { courier } = await createCourier(app, {
-        currentFacilityId: megaGateway.id
-      })
-
       const { delivery, parcelIds } = await createDelivery(app, {
         parcelAmount: 1,
         parcelOverrides: {
-          originFacilityId: megaGateway.id,
-          currentFacilityId: localBranch.id,
-          destinationFacilityId: localBranch.id,
-          originSectorId: megaGatewaySector.id,
-          destinationSectorId: localBranchSector.id,
+          originFacilityId: manila.id,
+          currentFacilityId: marikina.id,
+          destinationFacilityId: marikina.id,
+          originSectorId: selectedManilaSector.id,
+          destinationSectorId: selectedMarikinaSector.id,
           handoffType: HandoffType.CourierPickup,
           status: ParcelStatus.ArrivedAtDestinationHub
         },
         fleetTransportOverrides: {
-          courierId: courier.id
+          courierId: selectedMarikinaCourier.id
         },
         deliveryOverrides: {
           code: 'DLV-20261005-004',
@@ -529,7 +319,7 @@ describe('Delivery Domain', async () => {
       const response = await app.inject({
         method: 'PATCH',
         url: deliveries.distribute(delivery.code),
-        headers: managerLBHeaders
+        headers
       })
 
       const body = response.json()
@@ -549,11 +339,11 @@ describe('Delivery Domain', async () => {
         const { delivery, parcelIds } = await createDelivery(app, {
           parcelAmount: 1,
           parcelOverrides: {
-            originFacilityId: megaGateway.id,
-            currentFacilityId: localBranch.id,
-            destinationFacilityId: localBranch.id,
-            originSectorId: megaGatewaySector.id,
-            destinationSectorId: localBranchSector.id,
+            originFacilityId: manila.id,
+            currentFacilityId: marikina.id,
+            destinationFacilityId: marikina.id,
+            originSectorId: selectedManilaSector.id,
+            destinationSectorId: selectedMarikinaSector.id,
             handoffType: HandoffType.CourierPickup,
             status: ParcelStatus.Delivered
           },
@@ -568,7 +358,7 @@ describe('Delivery Domain', async () => {
         const response = await app.inject({
           method: 'PATCH',
           url: deliveries.complete(delivery.code),
-          headers: managerLBHeaders
+          headers
         })
 
         const body = response.json()
@@ -587,11 +377,11 @@ describe('Delivery Domain', async () => {
         const { delivery } = await createDelivery(app, {
           parcelAmount: 1,
           parcelOverrides: {
-            originFacilityId: megaGateway.id,
-            currentFacilityId: localBranch.id,
-            destinationFacilityId: localBranch.id,
-            originSectorId: megaGatewaySector.id,
-            destinationSectorId: localBranchSector.id,
+            originFacilityId: manila.id,
+            currentFacilityId: marikina.id,
+            destinationFacilityId: marikina.id,
+            originSectorId: selectedManilaSector.id,
+            destinationSectorId: selectedMarikinaSector.id,
             handoffType: HandoffType.CourierPickup,
             status: ParcelStatus.OutForDelivery
           },
@@ -606,7 +396,7 @@ describe('Delivery Domain', async () => {
         const response = await app.inject({
           method: 'PATCH',
           url: deliveries.complete(delivery.code),
-          headers: managerLBHeaders
+          headers
         })
 
         const body = response.json()
@@ -619,7 +409,7 @@ describe('Delivery Domain', async () => {
         const response = await app.inject({
           method: 'PATCH',
           url: deliveries.complete('DLV-NONEXISTENT'),
-          headers: managerLBHeaders
+          headers
         })
 
         const body = response.json()
@@ -632,11 +422,11 @@ describe('Delivery Domain', async () => {
         const { delivery } = await createDelivery(app, {
           parcelAmount: 1,
           parcelOverrides: {
-            originFacilityId: megaGateway.id,
-            currentFacilityId: localBranch.id,
-            destinationFacilityId: localBranch.id,
-            originSectorId: megaGatewaySector.id,
-            destinationSectorId: localBranchSector.id,
+            originFacilityId: manila.id,
+            currentFacilityId: marikina.id,
+            destinationFacilityId: marikina.id,
+            originSectorId: selectedManilaSector.id,
+            destinationSectorId: selectedMarikinaSector.id,
             handoffType: HandoffType.CourierPickup,
             status: ParcelStatus.Delivered
           },
@@ -651,7 +441,7 @@ describe('Delivery Domain', async () => {
         const response = await app.inject({
           method: 'PATCH',
           url: deliveries.complete(delivery.code),
-          headers: managerLBHeaders
+          headers
         })
 
         const body = response.json()
@@ -665,11 +455,11 @@ describe('Delivery Domain', async () => {
       const { delivery, parcelIds } = await createDelivery(app, {
         parcelAmount: 1,
         parcelOverrides: {
-          originFacilityId: megaGateway.id,
-          currentFacilityId: localBranch.id,
-          destinationFacilityId: localBranch.id,
-          originSectorId: megaGatewaySector.id,
-          destinationSectorId: localBranchSector.id,
+          originFacilityId: manila.id,
+          currentFacilityId: marikina.id,
+          destinationFacilityId: marikina.id,
+          originSectorId: selectedManilaSector.id,
+          destinationSectorId: selectedMarikinaSector.id,
           handoffType: HandoffType.CourierPickup,
           status: ParcelStatus.OutForDelivery
         },
@@ -684,7 +474,7 @@ describe('Delivery Domain', async () => {
       const response = await app.inject({
         method: 'PATCH',
         url: deliveries.cancel(delivery.code),
-        headers: managerLBHeaders,
+        headers,
         body: { reason: 'Vehicle breakdown' }
       })
 

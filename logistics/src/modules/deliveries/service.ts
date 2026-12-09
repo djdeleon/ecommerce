@@ -196,7 +196,6 @@ export async function indexDeliveries(
       a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
   )
 
-  // Fetch all eligible parcels for delivery across these sectors, prioritized by FIFO (created_at ASC)
   const eligibleParcelsRaw: any[] = await fastify.prisma.$queryRaw`
     SELECT 
       p.id,

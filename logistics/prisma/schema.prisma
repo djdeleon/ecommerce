@@ -98,7 +98,6 @@ enum MasterBagStatus {
   Open       @map("open")
   Full       @map("full")
   Sealed     @map("sealed")
-  Dispatched @map("dispatched")
   Delivered  @map("delivered")
   Unbagged   @map("unbagged")
 }
@@ -417,11 +416,11 @@ model MasterBag {
   id                     Int                  @id @default(autoincrement())
   code                   String               @unique @db.VarChar(50)
 
-  sortingBatchId         Int                  @map("sorting_batch_id")
-  sortingBatch           SortingBatch         @relation(fields: [sortingBatchId], references: [id], onDelete: Restrict)
+  sortingBatchId         Int?                 @map("sorting_batch_id")
+  sortingBatch           SortingBatch?        @relation(fields: [sortingBatchId], references: [id], onDelete: Restrict)
 
-  fleetTransportId      Int?                 @map("fleet_transport_id")
-  fleetTransport        FleetTransport?      @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
+  fleetTransportId       Int?                 @map("fleet_transport_id")
+  fleetTransport         FleetTransport?      @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
 
   currentFacilityId      Int                  @map("current_facility_id")
   currentFacility        Facility             @relation("CurrentMasterBag", fields: [currentFacilityId], references: [id], onDelete: Restrict)
