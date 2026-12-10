@@ -2,12 +2,13 @@
 import { FastifyInstance } from 'fastify'
 import {
   FleetTransportType,
-  MasterBagStatus,
+  ContainerStatus,
   PhysicalVehicleStatus,
   VehicleType
 } from '@prisma/client'
 import { StoreLinehaulBody, UpdateLinehaulBody } from './schema.js'
 import { storeFleetTransport } from '#modules/fleet-transports/service.js'
+import { queueAllocatorDelivery } from '#modules/deliveries/utils/queue-allocator.js'
 
 export async function generateLinehaulCode(
   fastify: FastifyInstance
@@ -53,22 +54,28 @@ export async function getFacilityWithGeo(
   return facilityRaw || null
 }
 
-export async function indexLinehauls(
+export async function getFacilitySectorsWithGeo(
   fastify: FastifyInstance,
   facilityId: number
 ) {
-  const facility = await getFacilityWithGeo(fastify, facilityId)
+  return await fastify.prisma.$queryRaw<
+    Array<{
+      id: number
+      code: string
+      facilityId: number
+      zone: unknown
+    }>
+  >`
+    SELECT id, code, facility_id AS "facilityId", ST_AsGeoJSON(zone)::json AS zone
+    FROM sectors WHERE facility_id = ${facilityId}
+  `
+}
 
-  // Fetch outbound network legs departing from this facility
-  const networkLegs = await fastify.prisma.networkLeg.findMany({
-    where: { sourceFacilityId: facilityId },
-    include: {
-      destinationFacility: true
-    }
-  })
-
-  // Fetch available heavy vehicles (Trucks/Vans) assigned to this facility
-  const physicalVehicles = await fastify.prisma.physicalVehicle.findMany({
+export async function getAvailablePhysicalVehicles(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  return await fastify.prisma.physicalVehicle.findMany({
     where: {
       assignedFacilityId: facilityId,
       status: PhysicalVehicleStatus.Available,
@@ -80,12 +87,81 @@ export async function indexLinehauls(
     },
     include: { vehicleProfile: true }
   })
+}
+
+export async function indexLinehauls(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  const facilityRaw = await getFacilityWithGeo(fastify, facilityId)
+
+  const sectorsRaw = await getFacilitySectorsWithGeo(fastify, facilityId)
+
+  const facility = { ...facilityRaw, sectors: sectorsRaw }
+  const sectorIds = sectorsRaw.map((s) => s.id)
+
+  if (sectorIds.length === 0) {
+    return {
+      facility,
+      availableVehicles: [],
+      queue: [],
+      pendingParcels: []
+    }
+  }
+
+  const physicalVehicles = await getAvailablePhysicalVehicles(
+    fastify,
+    facilityId
+  )
+
+  physicalVehicles.sort(
+    (a, b) =>
+      a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
+  )
+
+  const parcels = await fastify.prisma.parcel.findMany()
+  console.log({ parcels })
+
+  const eligibleParcelsRaw: any[] = await fastify.prisma.$queryRaw`
+    SELECT 
+      p.id,
+      p.tracking_number AS "trackingNumber",
+      p.destination_sector_id AS "destinationSectorId",
+      p.weight_grams AS "weightGrams",
+      p.calculated_cbm AS "calculatedCbm",
+      p.declared_value AS "declaredValue",
+      p.status,
+      p.created_at AS "createdAt",
+      p.recipient_name AS "customerName",
+      ST_AsGeoJSON(p.recipient_location)::json AS "location"
+    FROM parcels p
+    WHERE p.status = 'bagged'::parcel_status
+      AND p.current_facility_id = ${facilityId}
+      AND p.manifest_id IS NOT NULL
+      AND p.master_bag_id IS NOT NULL
+      AND p.delivery_id IS NULL
+      AND p.destination_sector_id = ANY(${sectorIds})
+    ORDER BY p.destination_sector_id ASC, p.created_at ASC
+  `
+  console.log({ eligibleParcelsRaw })
+
+  const parcelsBySector: Record<number, any[]> = {}
+  eligibleParcelsRaw.forEach((p) => {
+    if (!parcelsBySector[p.destinationSectorId]) {
+      parcelsBySector[p.destinationSectorId] = []
+    }
+    parcelsBySector[p.destinationSectorId].push(p)
+  })
+
+  const queue = queueAllocatorDelivery(parcelsBySector, physicalVehicles)
+
+  console.log({ queue })
 
   // Fetch sealed master bags currently at this facility ready for linehaul dispatch
   const pendingMasterBags = await fastify.prisma.masterBag.findMany({
     where: {
       currentFacilityId: facilityId,
-      status: MasterBagStatus.Sealed,
+      status: ContainerStatus.Sealed,
       fleetTransportId: null
     },
     include: {
@@ -165,7 +241,7 @@ export async function storeLinehaul(
       where: { id: { in: masterBagIds } },
       data: {
         fleetTransportId: fleetTransport.id,
-        status: MasterBagStatus.Dispatched
+        status: ContainerStatus.Dispatched
       }
     })
 
@@ -311,7 +387,7 @@ export async function deleteLinehaul(fastify: FastifyInstance, code: string) {
       where: { fleetTransportId: linehaul.fleetTransportId },
       data: {
         fleetTransportId: null,
-        status: MasterBagStatus.Sealed
+        status: ContainerStatus.Sealed
       }
     })
 

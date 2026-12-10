@@ -1,15 +1,10 @@
 import { FastifyInstance } from 'fastify'
 import {
-  MasterBagStatus,
+  ContainerStatus,
   ParcelStatus,
   SortingBatchStatus
 } from '@prisma/client'
-import {
-  generateMasterBagCode,
-  getOrCreateActiveMasterBag
-} from './master-bag.service.js'
 import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
-import { generateMasterBagEventDescription } from '../states/master-bag.state.js'
 import {
   CancelSortingBatchBody,
   type StoreSortingBatchBody,
@@ -197,20 +192,20 @@ export async function tunnelScanSortingBatch(
     let targetMasterBagId = initialActiveBag.id
 
     if (shouldRolloverBag && nextBagCode) {
-      if (initialActiveBag.status !== MasterBagStatus.Open) {
+      if (initialActiveBag.status !== ContainerStatus.Open) {
         throw new Error('Active Master Bag cannot transition to Full.')
       }
       await tx.masterBag.update({
         where: { id: initialActiveBag.id },
-        data: { status: MasterBagStatus.Full }
+        data: { status: ContainerStatus.Full }
       })
 
       await tx.masterBagLog.create({
         data: {
           masterBagId: initialActiveBag.id,
-          status: MasterBagStatus.Full,
+          status: ContainerStatus.Full,
           description: generateMasterBagEventDescription({
-            status: MasterBagStatus.Full
+            status: ContainerStatus.Full
           })
         }
       })

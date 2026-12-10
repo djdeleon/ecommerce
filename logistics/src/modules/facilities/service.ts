@@ -4,7 +4,7 @@ import {
   FacilityType,
   UserRole,
   PhysicalVehicleStatus,
-  MasterBagStatus
+  ContainerStatus
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import { facilityTypeMap } from './facility-type-map.js'
@@ -433,7 +433,7 @@ export async function getFacility(fastify: FastifyInstance, id: number) {
     fastify.prisma.masterBag.findMany({
       where: {
         currentFacilityId: id,
-        status: MasterBagStatus.Sealed,
+        status: ContainerStatus.Sealed,
         fleetTransportId: null
       },
       include: { nextFacility: true }

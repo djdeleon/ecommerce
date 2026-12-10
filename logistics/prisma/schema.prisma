@@ -94,7 +94,7 @@ enum PhysicalVehicleStatus {
   Maintenance @map("maintenance")
 }
 
-enum MasterBagStatus {
+enum ContainerStatus {
   Open       @map("open")
   Full       @map("full")
   Sealed     @map("sealed")
@@ -240,8 +240,8 @@ model Facility {
   users                  User[]
   sortingBatches         SortingBatch[]
   schedule               FacilitySchedule?
-  currentMasterBags      MasterBag[]          @relation("CurrentMasterBag")
-  nextMasterBags         MasterBag[]          @relation("NextMasterBag")
+  currentContainers      Container[]          @relation("CurrentContainer")
+  nextContainers         Container[]          @relation("NextContainer")
   currentParcels         Parcel[]             @relation("CurrentFacility")
   originParcels          Parcel[]             @relation("OriginFacility")
   destinationParcels     Parcel[]             @relation("DestinationFacility")
@@ -347,7 +347,7 @@ model FleetTransport {
   manifest               Manifest?
   linehaul               Linehaul?
   delivery               Delivery?
-  masterBags             MasterBag[]
+  barcodes               ContainerBarcode[]
 
   @@map("fleet_transports")
 }
@@ -392,7 +392,7 @@ model SortingBatch {
   updatedAt              DateTime             @updatedAt @map("updated_at")
 
   looseParcels           Parcel[]
-  masterBags             MasterBag[]
+  barcodes               ContainerBarcode[]
   logs                   SortingBatchLog[]
   
   @@map("sorting_batches")
@@ -412,9 +412,54 @@ model SortingBatchLog {
   @@map("sorting_batch_logs")
 }
 
-model MasterBag {
+model ContainerProfile {
+  id                     Int                  @id @default(autoincrement())
+
+  brand                  String               @db.VarChar(50)
+  type                   String               @db.VarChar(50)
+  variant                String               @db.VarChar(50)
+
+  maxWeightGrams         Int                  @map("max_weight_grams")
+  maxVolumeCbm           Float                @map("max_volume_cbm")
+
+  lengthCm               Float                @map("length_cm")
+  widthCm                Float                @map("width_cm")
+  heightCm               Float                @map("height_cm")
+
+  createdAt              DateTime             @default(now()) @map("created_at")
+  updatedAt              DateTime             @updatedAt @map("updated_at")
+
+  containers             Container[]
+
+  @@map("container_profiles")
+}
+
+model Container {
+  id                     Int                  @id @default(autoincrement())
+
+  profileId              Int                  @map("profile_id")
+  profile                ContainerProfile     @relation(fields: [profileId], references: [id], onDelete: Restrict)
+
+  currentFacilityId      Int                  @map("current_facility_id")
+  currentFacility        Facility             @relation("CurrentContainer", fields: [currentFacilityId], references: [id], onDelete: Restrict)
+
+  nextFacilityId         Int                  @map("next_facility_id")
+  nextFacility           Facility             @relation("NextContainer", fields: [nextFacilityId], references: [id], onDelete: Restrict)
+
+  createdAt              DateTime             @default(now()) @map("created_at")
+  updatedAt              DateTime             @updatedAt @map("updated_at")
+
+  barcodes               ContainerBarcode[]
+
+  @@map("containers")
+}
+
+model ContainerBarcode {
   id                     Int                  @id @default(autoincrement())
   code                   String               @unique @db.VarChar(50)
+
+  containerId            Int                  @map("container_id")
+  Container              Container            @relation(fields: [containerId], references: [id], onDelete: Cascade)
 
   sortingBatchId         Int?                 @map("sorting_batch_id")
   sortingBatch           SortingBatch?        @relation(fields: [sortingBatchId], references: [id], onDelete: Restrict)
@@ -422,41 +467,33 @@ model MasterBag {
   fleetTransportId       Int?                 @map("fleet_transport_id")
   fleetTransport         FleetTransport?      @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
 
-  currentFacilityId      Int                  @map("current_facility_id")
-  currentFacility        Facility             @relation("CurrentMasterBag", fields: [currentFacilityId], references: [id], onDelete: Restrict)
-
-  nextFacilityId         Int                  @map("next_facility_id")
-  nextFacility           Facility             @relation("NextMasterBag", fields: [nextFacilityId], references: [id], onDelete: Restrict)
+  status                 ContainerStatus      @default(Open)
 
   totalWeight            Int                  @default(0) @map("total_weight")
   totalCbm               Float                @default(0.00) @map("total_cbm")
   totalParcels           Int                  @default(0) @map("total_parcels")
 
-  status                 MasterBagStatus      @default(Open)
-
-  sealedAt               DateTime?            @map("sealed_at")
-
   createdAt              DateTime             @default(now()) @map("created_at")
   updatedAt              DateTime             @updatedAt @map("updated_at")
 
   parcels                Parcel[]
-  logs                   MasterBagLog[]
+  logs                   ContainerBarcodeLog[]
 
-  @@map("master_bags")
+  @@map("container_barcodes")
 }
 
-model MasterBagLog {
+model ContainerBarcodeLog {
   id                     Int                  @id @default(autoincrement())
 
-  masterBagId            Int                  @map("master_bag_id")
-  masterBag              MasterBag            @relation(fields: [masterBagId], references: [id], onDelete: Restrict)
+  barcodeId              Int                  @map("barcode_id")
+  barcode                ContainerBarcode     @relation(fields: [barcodeId], references: [id], onDelete: Cascade)
 
-  status                 MasterBagStatus      @default(Open)
+  status                 ContainerStatus      @default(Open)
   description            String
 
   createdAt              DateTime             @default(now()) @map("created_at")
 
-  @@map("master_bag_logs")
+  @@map("container_barcode_logs")
 }
 
 model Delivery {
@@ -485,16 +522,16 @@ model Delivery {
 }
 
 model DeliveryLog {
-  id                     Int                @id @default(autoincrement())
+  id                     Int                  @id @default(autoincrement())
 
-  deliveryId             Int                   @map("delivery_id")
-  delivery               Delivery              @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  deliveryId             Int                  @map("delivery_id")
+  delivery               Delivery             @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
 
-  status                 DeliveryStatus        @default(Scheduled)
+  status                 DeliveryStatus       @default(Scheduled)
 
-  recordedAt             DateTime              @default(now()) @map("recorded_at")
+  recordedAt             DateTime             @default(now()) @map("recorded_at")
 
-  createdAt              DateTime              @default(now()) @map("created_at")
+  createdAt              DateTime             @default(now()) @map("created_at")
 
   @@map("delivery_logs")
 }
@@ -544,7 +581,7 @@ model Courier {
 }
 
 model CourierLog {
-  id                     Int               @id @default(autoincrement())
+  id                     Int                  @id @default(autoincrement())
 
   courierId              Int                  @map("courier_id")
   courier                Courier              @relation(fields: [courierId], references: [id], onDelete: Restrict)
@@ -704,8 +741,8 @@ model Parcel {
   deliveryId            Int?                  @map("delivery_id")
   delivery              Delivery?             @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
 
-  masterBagId           Int?                  @map("master_bag_id")
-  masterBag             MasterBag?            @relation(fields: [masterBagId], references: [id], onDelete: SetNull)
+  containerBarcodeId    Int?                  @map("container_barcode_id")
+  containerBarcode      ContainerBarcode?     @relation(fields: [containerBarcodeId], references: [id], onDelete: SetNull)
 
   // Tracks loose unbagged parcels for bulky cargo
   sortingBatchId        Int?                  @map("sorting_batch_id")
@@ -884,7 +921,7 @@ model ManifestLog {
 }
 
 model VehicleLocationLog {
-  id                     Int                @id @default(autoincrement())
+  id                     Int                   @id @default(autoincrement())
 
   physicalVehicleId      Int                   @map("physical_vehicle_id")
   physicalVehicle        PhysicalVehicle       @relation(fields: [physicalVehicleId], references: [id], onDelete: Cascade)

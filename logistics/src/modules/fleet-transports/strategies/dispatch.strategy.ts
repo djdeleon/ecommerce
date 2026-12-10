@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client'
 export type FleetTransportWithRelations = Prisma.FleetTransportGetPayload<{
   include: {
     facility: true
-    masterBags: {
+    barcodes: {
       include: {
         parcels: true
       }

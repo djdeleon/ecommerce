@@ -6,7 +6,7 @@ import {
 import {
   UserRole,
   CourierStatus,
-  MasterBagStatus,
+  ContainerStatus,
   FleetTransportType,
   PhysicalVehicleStatus,
   ParcelStatus,
@@ -37,7 +37,7 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
           }
         }
       },
-      masterBags: true
+      containerBarcodes: true
     },
     orderBy: { scheduledTime: 'asc' }
   })
@@ -134,7 +134,7 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
                   : null
             })
       })),
-      masterBags: ft.masterBags || [],
+      containerBarcodes: ft.containerBarcodes || [],
       route: ft.route || null
     }
   })
@@ -170,7 +170,7 @@ export async function courierTasks(
           }
         }
       },
-      masterBags: true
+      containerBarcodes: true
     },
     orderBy: { scheduledTime: 'asc' }
   })
@@ -263,7 +263,7 @@ export async function courierTasks(
                   : null
             })
       })),
-      masterBags: ft.masterBags || [],
+      containerBarcodes: ft.containerBarcodes || [],
       route: ft.route || null
     }
   })
@@ -323,7 +323,7 @@ export async function createFleetTransport(
   const legFacilityFilter = facilityId ? { sourceFacilityId: facilityId } : {}
   const bagFacilityFilter = facilityId ? { currentFacilityId: facilityId } : {}
 
-  const [couriers, vehicles, legs, masterBags] = await Promise.all([
+  const [couriers, vehicles, legs, containerBarcodes] = await Promise.all([
     fastify.prisma.user.findMany({
       where: { ...facilityFilter, role: UserRole.Courier },
       include: { courier: true }
@@ -336,13 +336,13 @@ export async function createFleetTransport(
       where: { ...legFacilityFilter },
       include: { destinationFacility: true }
     }),
-    fastify.prisma.masterBag.findMany({
-      where: { ...bagFacilityFilter, status: MasterBagStatus.Sealed },
-      include: { nextFacility: true }
+    fastify.prisma.containerBarcode.findMany({
+      where: { ...bagFacilityFilter, status: ContainerStatus.Sealed },
+      include: { Container: { include: { nextFacility: true } } }
     })
   ])
 
-  return { fleetTransportTypes, couriers, vehicles, legs, masterBags }
+  return { fleetTransportTypes, couriers, vehicles, legs, containerBarcodes }
 }
 
 type PrismaClientOrTx = FastifyInstance | Prisma.TransactionClient
@@ -358,7 +358,7 @@ export async function storeFleetTransport(client: PrismaClientOrTx, data: any) {
     })
 
     if (masterBagIds && masterBagIds.length > 0) {
-      await tx.masterBag.updateMany({
+      await tx.containerBarcode.updateMany({
         where: { id: { in: masterBagIds } },
         data: { courierScheduleId: fleetTransport.id }
       })
@@ -387,7 +387,7 @@ export async function showFleetTransport(fastify: FastifyInstance, id: number) {
       },
       manifest: true,
       delivery: true,
-      masterBags: true
+      containerBarcodes: true
     }
   })
 
@@ -437,7 +437,7 @@ export async function dispatchFleetTransport(
       facility: true,
       manifest: { include: { parcels: true } },
       delivery: { include: { parcels: true } },
-      masterBags: { include: { parcels: true } }
+      containerBarcodes: { include: { parcels: true } }
     }
   })
 
@@ -462,7 +462,7 @@ export async function dispatchFleetTransport(
 
   if (
     fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
-    fleetTransport.masterBags.length === 0
+    fleetTransport.containerBarcodes.length === 0
   ) {
     throw Error(
       'Cannot dispatch as there is no loaded master bags for this tranport.'
@@ -481,7 +481,7 @@ export async function dispatchFleetTransport(
     const updatedTransport = await tx.fleetTransport.update({
       where: { id },
       data: { dispatchedAt: new Date() },
-      include: { vehicle: true, courier: true, masterBags: true }
+      include: { vehicle: true, courier: true, containerBarcodes: true }
     })
 
     if (fleetTransport.courierId) {
@@ -606,7 +606,7 @@ export async function departFleetTransport(
           parcels: true
         }
       },
-      masterBags: true
+      containerBarcodes: true
     }
   })
   console.log({ schedule })
@@ -646,26 +646,15 @@ export async function departFleetTransport(
       }
     })
 
-    const masterBagIds = schedule.masterBags.map((b) => b.id)
+    const masterBagIds = schedule.containerBarcodes.map((b) => b.id)
     if (masterBagIds.length > 0) {
-      const masterBags = await fastify.prisma.masterBag.updateManyAndReturn({
-        where: { id: { in: masterBagIds } },
-        data: { status: MasterBagStatus.Dispatched }
-      })
-
       for (const bagId of masterBagIds) {
-        await fastify.prisma.masterBagLog.create({
-          data: {
-            masterBagId: bagId,
-            status: MasterBagStatus.Dispatched
-          }
-        })
-
-        const masterBag = await fastify.prisma.masterBag.findUniqueOrThrow({
-          where: { id: bagId },
-          include: { parcels: true }
-        })
-        const inTransitParcels = masterBag.parcels
+        const containerBarcode =
+          await fastify.prisma.containerBarcode.findUniqueOrThrow({
+            where: { id: bagId },
+            include: { parcels: true }
+          })
+        const inTransitParcels = containerBarcode.parcels
 
         for (const parcel of inTransitParcels) {
           await fastify.prisma.parcel.update({

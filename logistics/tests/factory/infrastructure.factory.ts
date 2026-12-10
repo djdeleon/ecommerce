@@ -5,7 +5,7 @@ import {
   PhysicalVehicleStatus,
   TransitMode,
   Facility,
-  MasterBag,
+  Container,
   PhysicalVehicle,
   Sector,
   User
@@ -16,13 +16,14 @@ import { createFacility } from './facility.factory.js'
 import { createSector } from './sector.factory.js'
 import { createUser } from './user.factory.js'
 import { createNetworkLeg } from './network-leg.factory.js'
+import { createContainerProfile } from './containers.factory.js'
 
 export interface LocalBranchFacilityData extends Facility {
   localBranchToken: string
   localBranchSector: Sector
   vehicles: PhysicalVehicle[]
   couriers: User[]
-  masterBags: MasterBag[]
+  containers: Container[]
 }
 
 export interface MegaGatewayFacilityData extends Facility {
@@ -302,16 +303,26 @@ export async function localBranchFacility(
     include: { courier: true }
   })
 
-  await app.prisma.masterBag.create({
+  const containerProfile = await createContainerProfile(fastify, {
+    brand: 'Partners Brand',
+    type: 'Gaylord Box',
+    variant: 'Single-Wall Corrugated (GL484048)',
+    maxWeightGrams: 150000, // 150 kg realistic limit
+    maxVolumeCbm: 1.51, // ~1.51 CBM internal volume
+    lengthCm: 121.9, // 48 inches
+    widthCm: 101.6, // 40 inches
+    heightCm: 121.9 // 48 inches
+  })
+
+  await app.prisma.container.create({
     data: {
-      code: 'BAG-MAR-UNK-001',
+      profileId: containerProfile.id,
       currentFacilityId: localBranch.id,
-      nextFacilityId: parentId,
-      totalWeight: 5000,
-      totalCbm: 0.15
+      nextFacilityId: parentId
     }
   })
-  const masterBags = await fastify.prisma.masterBag.findMany({
+
+  const containers = await fastify.prisma.container.findMany({
     where: { currentFacilityId: localBranch.id }
   })
 
@@ -319,7 +330,7 @@ export async function localBranchFacility(
     ...localBranch,
     vehicles,
     couriers,
-    masterBags
+    containers
   }
 
   return {

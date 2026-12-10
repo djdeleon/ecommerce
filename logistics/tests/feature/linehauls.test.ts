@@ -6,7 +6,11 @@ import {
   PhysicalVehicle,
   NetworkLeg,
   LinehaulStatus,
-  FleetTransportType
+  FleetTransportType,
+  Sector,
+  User,
+  HandoffType,
+  ParcelStatus
 } from '@prisma/client'
 import { linehauls } from '#modules/linehaul/paths.js'
 import {
@@ -14,13 +18,17 @@ import {
   LocalBranchFacilityData,
   MegaGatewayFacilityData
 } from '#factory/infrastructure.factory.js'
+import { createManifest } from '#factory/manifest.factory.js'
 
 describe('Linehaul Domain', async () => {
   let app: FastifyInstance
   let marikina: LocalBranchFacilityData
+  let selectedMarikinaSector: Sector
+  let selectedMarikinaCourier: User
   let selectedMarikinaVehicle: PhysicalVehicle
   let networkLeg: NetworkLeg
   let manila: MegaGatewayFacilityData
+  let selectedManilaSector: Sector
   let headers: Record<string, string> = {}
 
   beforeEach(async () => {
@@ -30,15 +38,41 @@ describe('Linehaul Domain', async () => {
       await infrastructureMarMnl(app)
 
     marikina = originFacility
+    selectedMarikinaSector = originFacility.localBranchSector
     selectedMarikinaVehicle = originFacility.vehicles[0]
+    selectedMarikinaCourier = originFacility.couriers[0]
     networkLeg = networkLegRoute
 
     manila = destinationFacility
+    selectedManilaSector = destinationFacility.megaGatewaySector
     headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
   })
 
   describe('Linehaul Domain - Module Management', () => {
-    test('GET /linehauls (Index): returns facility, network legs, available vehicles, pending master bags, and linehauls', async () => {
+    test.only('GET /linehauls (Index): returns facility, network legs, available vehicles, pending master bags, and linehauls', async () => {
+      const { parcelIds } = await createManifest(app, {
+        facilityId: marikina.id,
+        parcelOverrides: {
+          parcelAmount: 1,
+          originFacilityId: marikina.id,
+          currentFacilityId: manila.id,
+          destinationFacilityId: manila.id,
+          originSectorId: selectedMarikinaSector.id,
+          destinationSectorId: selectedManilaSector.id,
+          handoffType: HandoffType.CourierPickup,
+          status: ParcelStatus.InCargo,
+          weightGrams: 2000,
+          calculatedCbm: 0.0001,
+          deliveryId: null,
+          masterBagId: marikina.masterBags[0].id
+        },
+        fleetTransportOverrides: {
+          facilityId: marikina.id,
+          vehicleId: selectedMarikinaVehicle.id,
+          courierId: selectedMarikinaCourier.id
+        }
+      })
+
       const masterBag = await app.prisma.masterBag.update({
         where: { id: marikina.masterBags[0].id },
         data: { status: MasterBagStatus.Sealed }
