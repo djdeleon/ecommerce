@@ -340,6 +340,7 @@ model FleetTransport {
   dispatchedAt           DateTime?            @map("dispatched_at")
   arrivedAt              DateTime?            @map("arrived_at")
   returnedAt             DateTime?            @map("returned_at")
+  offloadedAt            DateTime?            @map("offloaded_at")
 
   scheduledAt            DateTime             @default(now()) @map("scheduled_at")
   updatedAt              DateTime             @updatedAt @map("updated_at")
@@ -361,8 +362,9 @@ model Linehaul {
   code                   String                @unique // e.g., "LNH-20261005-001"
   status                 LinehaulStatus        @default(Scheduled)
 
-  currentWeightGrams     Int                   @default(0)
-  currentVolumeCbm       Float                 @default(0.0)
+  totalWeightGrams       Int                   @default(0) @map("total_weight_grams")
+  totalVolumeCbm         Float                 @default(0.0) @map("total_volume_cbm")
+  totalParcels           Int                   @default(0) @map("total_parcels")
 
   createdAt              DateTime              @default(now()) @map("created_at")
   updatedAt              DateTime              @updatedAt @map("updated_at")
@@ -451,6 +453,7 @@ model Container {
 
   barcodes               ContainerBarcode[]
 
+  @@unique([profileId, currentFacilityId, nextFacilityId])
   @@map("containers")
 }
 
@@ -459,7 +462,7 @@ model ContainerBarcode {
   code                   String               @unique @db.VarChar(50)
 
   containerId            Int                  @map("container_id")
-  Container              Container            @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  container              Container            @relation(fields: [containerId], references: [id], onDelete: Cascade)
 
   sortingBatchId         Int?                 @map("sorting_batch_id")
   sortingBatch           SortingBatch?        @relation(fields: [sortingBatchId], references: [id], onDelete: Restrict)
@@ -892,8 +895,9 @@ model Manifest {
   code                   String                @unique // e.g., "MNF-20261005-001"
   status                 ManifestStatus        @default(Scheduled)
 
-  currentWeightGrams     Int                   @default(0)
-  currentVolumeCbm       Float                 @default(0.0)
+  totalWeight            Int                  @default(0) @map("total_weight")
+  totalCbm               Float                @default(0.00) @map("total_cbm")
+  totalParcels           Int                  @default(0) @map("total_parcels")
 
   createdAt              DateTime              @default(now()) @map("created_at")
   updatedAt              DateTime              @updatedAt @map("updated_at")

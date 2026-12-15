@@ -4,6 +4,7 @@ import {
   ArrivedAtDestinationHubSchema,
   ArrivedAtHubSchema,
   BaggedSchema,
+  BagSchema,
   CreateParcelSchema,
   DeliveredSchema,
   DepartedFromHubSchema,
@@ -21,6 +22,7 @@ import {
   arrivedAtDestinationHubParcelHandler,
   arrivedAtHubParcelHandler,
   baggedParcelHandler,
+  bagParcelHandler,
   createParcelController,
   deliveredParcelHandler,
   departedFromHubParcelHandler,
@@ -30,7 +32,7 @@ import {
   inCargoParcelHandler,
   offloadedParcelHandler,
   outForDeliveryParcelHandler,
-  pickedUpParcelHandler,
+  pickUpParcelHandler,
   readyForPickupParcelHandler,
   rejectedParcelHandler
 } from '../controllers/parcel.controller.js'
@@ -51,9 +53,9 @@ const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   )
 
   fastify.patch(
-    parcels.pickedUp.url,
+    parcels.pickUp.url,
     { schema: PickedUpSchema, preHandler: [userAuth] },
-    pickedUpParcelHandler
+    pickUpParcelHandler
   )
 
   fastify.patch(
@@ -75,7 +77,7 @@ const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   )
 
   fastify.patch(
-    parcels.offloaded.url,
+    parcels.offload.url,
     { schema: OffloadedSchema, preHandler: [userAuth] },
     offloadedParcelHandler
   )
@@ -126,6 +128,12 @@ const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
     parcels.rejected.url,
     { schema: RejectedSchema, preHandler: [userAuth] },
     rejectedParcelHandler
+  )
+
+  fastify.patch(
+    parcels.bag.url,
+    { schema: BagSchema, preHandler: [userAuth] },
+    bagParcelHandler
   )
 }
 

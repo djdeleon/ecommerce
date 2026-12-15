@@ -5,8 +5,9 @@ export const CreateManifestBodySchema = Type.Object({
   sectorId: Type.Number(),
   courierId: Type.Union([Type.Number(), Type.Null()]),
   vehicleId: Type.Number(),
-  currentWeightGrams: Type.Number(),
-  currentVolumeCbm: Type.Number(),
+  totalWeight: Type.Number(),
+  totalCbm: Type.Number(),
+  totalParcels: Type.Number(),
   scheduledTime: Type.String(),
   parcelIds: Type.Array(Type.Number())
 })
@@ -14,8 +15,9 @@ export const CreateManifestBodySchema = Type.Object({
 export const UpdateManifestBodySchema = Type.Partial(
   Type.Object({
     status: Type.Enum(ManifestStatus),
-    currentWeightGrams: Type.Number(),
-    currentVolumeCbm: Type.Number()
+    totalWeight: Type.Number(),
+    totalCbm: Type.Number(),
+    totalParcels: Type.Number()
   })
 )
 

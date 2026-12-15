@@ -3,7 +3,7 @@ import {
   accumulateManifest,
   cancelManifest,
   completeManifest,
-  createManifest,
+  storeManifest,
   deleteManifest,
   indexManifest,
   showManifest,
@@ -25,13 +25,13 @@ export async function indexManifestHandler(
   })
 }
 
-export async function createManifestHandler(
+export async function storeManifestHandler(
   request: FastifyRequest<{ Body: CreateManifestBody }>,
   reply: FastifyReply
 ) {
   return reply.status(201).send({
     message: 'Manifest created successfully.',
-    data: await createManifest(
+    data: await storeManifest(
       request.server,
       request.user.assignedFacilityId,
       request.body

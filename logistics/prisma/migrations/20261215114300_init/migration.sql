@@ -173,6 +173,7 @@ CREATE TABLE "fleet_transports" (
     "dispatched_at" TIMESTAMP(3),
     "arrived_at" TIMESTAMP(3),
     "returned_at" TIMESTAMP(3),
+    "offloaded_at" TIMESTAMP(3),
     "scheduled_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -185,8 +186,9 @@ CREATE TABLE "linehauls" (
     "fleet_transport_id" INTEGER NOT NULL,
     "code" TEXT NOT NULL,
     "status" "LinehaulStatus" NOT NULL DEFAULT 'scheduled',
-    "currentWeightGrams" INTEGER NOT NULL DEFAULT 0,
-    "currentVolumeCbm" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "total_weight_grams" INTEGER NOT NULL DEFAULT 0,
+    "total_volume_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "total_parcels" INTEGER NOT NULL DEFAULT 0,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -533,8 +535,9 @@ CREATE TABLE "manifests" (
     "fleet_transport_id" INTEGER NOT NULL,
     "code" TEXT NOT NULL,
     "status" "ManifestStatus" NOT NULL DEFAULT 'scheduled',
-    "currentWeightGrams" INTEGER NOT NULL DEFAULT 0,
-    "currentVolumeCbm" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "total_weight" INTEGER NOT NULL DEFAULT 0,
+    "total_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.00,
+    "total_parcels" INTEGER NOT NULL DEFAULT 0,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -580,6 +583,9 @@ CREATE UNIQUE INDEX "linehauls_fleet_transport_id_key" ON "linehauls"("fleet_tra
 
 -- CreateIndex
 CREATE UNIQUE INDEX "linehauls_code_key" ON "linehauls"("code");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "containers_profile_id_current_facility_id_next_facility_id_key" ON "containers"("profile_id", "current_facility_id", "next_facility_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "container_barcodes_code_key" ON "container_barcodes"("code");

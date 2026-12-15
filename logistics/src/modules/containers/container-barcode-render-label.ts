@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client'
 
 type ContainerBarcodeWithLabelRelations = Prisma.ContainerBarcodeGetPayload<{
   include: {
-    Container: {
+    container: {
       include: {
         currentFacility: true
         nextFacility: true
@@ -45,9 +45,9 @@ export function renderLabelContainerBarcode(
   const barcodeSvgHtml = xmlSerializer.serializeToString(svgNode)
 
   const batchCode = containerBarcode.sortingBatch?.code ?? 'N/A'
-  const originName = containerBarcode.Container?.currentFacility?.name ?? 'N/A'
+  const originName = containerBarcode.container?.currentFacility?.name ?? 'N/A'
   const destinationName =
-    containerBarcode.Container?.nextFacility?.name ?? 'N/A'
+    containerBarcode.container?.nextFacility?.name ?? 'N/A'
 
   return `
     <!DOCTYPE html>

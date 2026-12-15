@@ -7,13 +7,14 @@ import {
   FleetTransportType,
   LinehaulStatus,
   ManifestStatus,
-  MasterBagStatus,
+  ContainerStatus,
   NetworkLeg,
   ParcelStatus,
   PhysicalVehicle,
   PhysicalVehicleStatus,
   Sector,
-  User
+  User,
+  Parcel
 } from '@prisma/client'
 import { createFleetTransport } from '#factory/fleet-transport.factory.js'
 import { createParcel } from '#factory'
@@ -24,6 +25,7 @@ import {
   LocalBranchFacilityData,
   MegaGatewayFacilityData
 } from '#factory/infrastructure.factory.js'
+import { createContainerBarcode } from '#factory/containers.factory.js'
 
 describe('Fleet Transport Domain', () => {
   let app: FastifyInstance
@@ -75,7 +77,7 @@ describe('Fleet Transport Domain', () => {
     test('GET /api/v1/fleet-transports/create (Create): successfully returns form metadata options', async () => {
       const response = await app.inject({
         method: 'GET',
-        url: `${fleetTransports.index}/create`,
+        url: fleetTransports.create,
         headers
       })
 
@@ -86,7 +88,7 @@ describe('Fleet Transport Domain', () => {
       expect(body.data).toHaveProperty('couriers')
       expect(body.data).toHaveProperty('vehicles')
       expect(body.data).toHaveProperty('legs')
-      expect(body.data).toHaveProperty('masterBags')
+      expect(body.data).toHaveProperty('containerBarcodes')
     })
 
     test('POST /api/v1/fleet-transports (Store): successfully creates a fleet transport schedule', async () => {
@@ -330,14 +332,16 @@ describe('Fleet Transport Domain', () => {
       describe('State Transition: Dispatched (For Linehaul)', () => {
         describe('State Transition: Dispatched (For Linehaul - Outbound: Origin Root to Intermediate Root (Inbound))', () => {
           test('PATCH /api/v1/fleet-transports/:id/dispatch: successfully dispatches an origin root line-haul transport and transitions parcels to DepartedFromOriginHub', async () => {
-            const masterBag = await app.prisma.masterBag.update({
-              where: { id: marikina.masterBags[0].id },
-              data: { status: MasterBagStatus.Sealed }
+            const container = marikina.containers[0]
+
+            const containerBarcode = await createContainerBarcode(app, {
+              containerId: container.id,
+              status: ContainerStatus.Sealed
             })
 
             const parcel = await createParcel(app, {
               status: ParcelStatus.DepartedFromOriginHub,
-              masterBagId: masterBag.id,
+              containerBarcodeId: containerBarcode.id,
               originFacilityId: marikina.id,
               destinationFacilityId: manila.id,
               currentFacilityId: marikina.id
@@ -365,11 +369,11 @@ describe('Fleet Transport Domain', () => {
               }
             })
 
-            await app.prisma.masterBag.update({
-              where: { id: masterBag.id },
+            await app.prisma.containerBarcode.update({
+              where: { id: containerBarcode.id },
               data: {
                 fleetTransportId: fleetTransport.id,
-                status: MasterBagStatus.Sealed
+                status: ContainerStatus.Sealed
               }
             })
 
@@ -393,10 +397,11 @@ describe('Fleet Transport Domain', () => {
               })
             expect(dbTransport.dispatchedAt).not.toBeNull()
 
-            const dbMasterBag = await app.prisma.masterBag.findUniqueOrThrow({
-              where: { id: masterBag.id }
-            })
-            expect(dbMasterBag.status).toBe(MasterBagStatus.Sealed)
+            const dbMasterBag =
+              await app.prisma.containerBarcode.findUniqueOrThrow({
+                where: { id: container.id }
+              })
+            expect(dbMasterBag.status).toBe(ContainerStatus.Sealed)
 
             const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
               where: { id: parcel.id },
@@ -411,14 +416,16 @@ describe('Fleet Transport Domain', () => {
 
         describe('State Transition: Dispatched (For Linehaul - Outbound: Intermediate Hub to Next Hub (inbound))', () => {
           test('PATCH /api/v1/fleet-transports/:id/dispatch: successfully dispatches an intermediate hub line-haul transport and transitions parcels to DepartedFromHub', async () => {
-            const masterBag = await app.prisma.masterBag.update({
-              where: { id: marikina.masterBags[0].id },
-              data: { status: MasterBagStatus.Sealed }
+            const container = marikina.containers[0]
+
+            const containerBarcode = await createContainerBarcode(app, {
+              containerId: container.id,
+              status: ContainerStatus.Sealed
             })
 
             const parcel = await createParcel(app, {
               status: ParcelStatus.DepartedFromHub,
-              masterBagId: masterBag.id,
+              containerBarcodeId: containerBarcode.id,
               originFacilityId: marikina.id,
               destinationFacilityId: manila.id,
               currentFacilityId: marikina.id
@@ -446,11 +453,11 @@ describe('Fleet Transport Domain', () => {
               }
             })
 
-            await app.prisma.masterBag.update({
-              where: { id: masterBag.id },
+            await app.prisma.containerBarcode.update({
+              where: { id: containerBarcode.id },
               data: {
                 fleetTransportId: fleetTransport.id,
-                status: MasterBagStatus.Sealed
+                status: ContainerStatus.Sealed
               }
             })
 
@@ -468,18 +475,19 @@ describe('Fleet Transport Domain', () => {
             )
             expect(body.data.scheduledFor).toBe(FleetTransportType.Linehaul)
 
-            const dbMasterBag = await app.prisma.masterBag.findUniqueOrThrow({
-              where: { id: masterBag.id }
-            })
-            expect(dbMasterBag.status).toBe(MasterBagStatus.Sealed)
+            const dbMasterBag =
+              await app.prisma.containerBarcode.findUniqueOrThrow({
+                where: { id: containerBarcode.id }
+              })
+            expect(dbMasterBag.status).toBe(ContainerStatus.Sealed)
 
             const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
               where: { id: parcel.id },
               include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
             })
-            expect(dbParcel.status).toBe(ParcelStatus.DepartedFromHub)
+            expect(dbParcel.status).toBe(ParcelStatus.DepartedFromOriginHub)
             expect(dbParcel.parcelLogs[0].status).toBe(
-              ParcelStatus.DepartedFromHub
+              ParcelStatus.DepartedFromOriginHub
             )
           })
         })
@@ -702,6 +710,229 @@ describe('Fleet Transport Domain', () => {
         expect(response.statusCode).toBe(400)
         expect(body.message).toBe(
           "Cannot arrive a run that hasn't been arrived."
+        )
+      })
+    })
+
+    describe('State Transition: Offloaded', () => {
+      test('PATCH /api/v1/fleet-transports/:id/offload: successfully marks a returned transport as offloaded, passing over the collected parcels', async () => {
+        const { fleetTransport } = await createManifest(app, {
+          facilityId: marikina.id,
+          parcelOverrides: {
+            originFacilityId: marikina.id,
+            destinationFacilityId: manila.id,
+            status: ParcelStatus.ReadyForPickup
+          },
+          manifestOverrides: { status: ManifestStatus.Scheduled },
+          fleetTransportOverrides: {
+            courierId: selectedMarikinaCourier.id,
+            scheduledFor: FleetTransportType.Manifest,
+            dispatchedAt: new Date(),
+            returnedAt: new Date(),
+            route: {
+              code: 'Ok',
+              trips: [
+                {
+                  geometry: {
+                    coordinates: [
+                      [121.0437, 14.8136],
+                      [121.0452, 14.8148],
+                      [121.0489, 14.8162],
+                      [121.051, 14.8125],
+                      [121.0475, 14.8098],
+                      [121.0437, 14.8136]
+                    ],
+                    type: 'LineString'
+                  },
+                  legs: [
+                    {
+                      steps: [],
+                      summary: 'Quirino Highway, Pecsonville',
+                      weight: 142.5,
+                      duration: 142.5,
+                      distance: 1120.4
+                    },
+                    {
+                      steps: [],
+                      summary: 'Tungkong Mangga - Quirino Highway',
+                      weight: 195.0,
+                      duration: 195.0,
+                      distance: 1540.2
+                    },
+                    {
+                      steps: [],
+                      summary: 'Quirino Highway',
+                      weight: 110.2,
+                      duration: 110.2,
+                      distance: 890.0
+                    }
+                  ],
+                  weight_name: 'routability',
+                  weight: 447.7,
+                  duration: 447.7,
+                  distance: 3550.6
+                }
+              ],
+              waypoints: [
+                {
+                  waypoint_index: 0,
+                  trips_index: 0,
+                  hint: 'K9sAgP___38AAAAAGgAAAAAAAAAAAAAA...',
+                  distance: 4.21,
+                  name: 'Quirino Highway',
+                  location: [121.0437, 14.8136]
+                },
+                {
+                  waypoint_index: 2,
+                  trips_index: 0,
+                  hint: 'L9sAgP___38AAAAAHwAAAAAAAAAAAAAA...',
+                  distance: 12.85,
+                  name: 'Pecsonville Subdivision Road',
+                  location: [121.0475, 14.8098]
+                },
+                {
+                  waypoint_index: 1,
+                  trips_index: 0,
+                  hint: 'M9sAgP___38AAAAAJAAAAAAAAAAAAAAA...',
+                  distance: 8.14,
+                  name: 'Tungkong Mangga Road',
+                  location: [121.051, 14.8125]
+                }
+              ]
+            }
+          }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: fleetTransports.offload(fleetTransport.id),
+          headers
+        })
+
+        const body = response.json()
+
+        body.data.manifest.parcels.forEach((p: Parcel) =>
+          expect(p.status).toBe(ParcelStatus.Offloaded)
+        )
+
+        expect(response.statusCode).toBe(200)
+        expect(body.data.returnedAt).not.toBeNull()
+
+        const dbTransport = await app.prisma.fleetTransport.findUniqueOrThrow({
+          where: { id: fleetTransport.id }
+        })
+        expect(dbTransport.returnedAt).not.toBeNull()
+
+        const dbVehicle = await app.prisma.physicalVehicle.findUniqueOrThrow({
+          where: { id: fleetTransport.vehicleId }
+        })
+        expect(dbVehicle.status).toBe(PhysicalVehicleStatus.Available)
+
+        const dbCourier = await app.prisma.courier.findUniqueOrThrow({
+          where: { id: selectedMarikinaCourier.id }
+        })
+        expect(dbCourier.status).toBe(CourierStatus.Available)
+      })
+
+      test('PATCH /api/v1/fleet-transports/:id/offload: blocks offload if transport has not returned yet', async () => {
+        const { fleetTransport } = await createManifest(app, {
+          facilityId: marikina.id,
+          parcelOverrides: {
+            originFacilityId: marikina.id,
+            destinationFacilityId: manila.id,
+            status: ParcelStatus.ReadyForPickup
+          },
+          manifestOverrides: { status: ManifestStatus.Scheduled },
+          fleetTransportOverrides: {
+            courierId: selectedMarikinaCourier.id,
+            scheduledFor: FleetTransportType.Manifest,
+            dispatchedAt: new Date(),
+            returnedAt: null,
+            route: {
+              code: 'Ok',
+              trips: [
+                {
+                  geometry: {
+                    coordinates: [
+                      [121.0437, 14.8136],
+                      [121.0452, 14.8148],
+                      [121.0489, 14.8162],
+                      [121.051, 14.8125],
+                      [121.0475, 14.8098],
+                      [121.0437, 14.8136]
+                    ],
+                    type: 'LineString'
+                  },
+                  legs: [
+                    {
+                      steps: [],
+                      summary: 'Quirino Highway, Pecsonville',
+                      weight: 142.5,
+                      duration: 142.5,
+                      distance: 1120.4
+                    },
+                    {
+                      steps: [],
+                      summary: 'Tungkong Mangga - Quirino Highway',
+                      weight: 195.0,
+                      duration: 195.0,
+                      distance: 1540.2
+                    },
+                    {
+                      steps: [],
+                      summary: 'Quirino Highway',
+                      weight: 110.2,
+                      duration: 110.2,
+                      distance: 890.0
+                    }
+                  ],
+                  weight_name: 'routability',
+                  weight: 447.7,
+                  duration: 447.7,
+                  distance: 3550.6
+                }
+              ],
+              waypoints: [
+                {
+                  waypoint_index: 0,
+                  trips_index: 0,
+                  hint: 'K9sAgP___38AAAAAGgAAAAAAAAAAAAAA...',
+                  distance: 4.21,
+                  name: 'Quirino Highway',
+                  location: [121.0437, 14.8136]
+                },
+                {
+                  waypoint_index: 2,
+                  trips_index: 0,
+                  hint: 'L9sAgP___38AAAAAHwAAAAAAAAAAAAAA...',
+                  distance: 12.85,
+                  name: 'Pecsonville Subdivision Road',
+                  location: [121.0475, 14.8098]
+                },
+                {
+                  waypoint_index: 1,
+                  trips_index: 0,
+                  hint: 'M9sAgP___38AAAAAJAAAAAAAAAAAAAAA...',
+                  distance: 8.14,
+                  name: 'Tungkong Mangga Road',
+                  location: [121.051, 14.8125]
+                }
+              ]
+            }
+          }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: fleetTransports.offload(fleetTransport.id),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(400)
+        expect(body.message).toBe(
+          "Cannot offload a Fleet Transport that hasn't been returned."
         )
       })
     })

@@ -9,6 +9,7 @@ import {
   arrivedAtDestinationHubParcel,
   arrivedAtHubParcel,
   baggedParcel,
+  bagParcel,
   createParcel,
   deliveredParcel,
   departedFromHubParcel,
@@ -18,13 +19,14 @@ import {
   inCargoParcel,
   offloadedParcel,
   outForDeliveryParcel,
-  pickedUpParcel,
+  pickUpParcel,
   readyForPickupParcel,
   rejectedParcel
 } from '../domain/parcel.service.js'
 import {
   CreateParcelBody,
   FailedDeliveryBody,
+  ParcelBagParams,
   ParcelTrackingParams,
   RejectedBody
 } from '../dto/parcel.dto.js'
@@ -91,13 +93,13 @@ export async function readyForPickupParcelHandler(
   })
 }
 
-export async function pickedUpParcelHandler(
+export async function pickUpParcelHandler(
   req: FastifyRequest<{ Params: ParcelTrackingParams }>,
   rep: FastifyReply
 ) {
   return rep.code(200).send({
     message: 'Parcel picked up successfully.',
-    data: await pickedUpParcel(req.server, req.params.trackingNumber)
+    data: await pickUpParcel(req.server, req.params.trackingNumber)
   })
 }
 
@@ -234,6 +236,20 @@ export async function rejectedParcelHandler(
       req.server,
       req.params.trackingNumber,
       req.body.reason
+    )
+  })
+}
+
+export async function bagParcelHandler(
+  req: FastifyRequest<{ Params: ParcelBagParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel assigned to bag successfully.',
+    data: await bagParcel(
+      req.server,
+      req.params.trackingNumber,
+      req.params.containerBarcodeId
     )
   })
 }

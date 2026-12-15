@@ -13,6 +13,7 @@ import {
 } from '#modules/parcels/state-machine.js'
 import { calculateRoutingPipeline } from '#modules/routing/service.js'
 import { generateSortingCode } from '#commons/utils/sorting-code.js'
+import { createContainerBarcode } from './containers.factory.js'
 
 export interface CreateParcelOverrides extends Partial<Prisma.ParcelUncheckedCreateInput> {
   clientId?: number
@@ -205,6 +206,25 @@ export async function createParcel(
       ...parcelOverrides
     }
   })
+
+  if (parcelOverrides.originFacilityId) {
+    const { currentContainers } =
+      await fastify.prisma.facility.findUniqueOrThrow({
+        where: { id: parcelOverrides.originFacilityId },
+        include: { currentContainers: true }
+      })
+
+    if (currentContainers.length > 0 && !parcelOverrides.containerBarcodeId) {
+      const containerBarcode = await createContainerBarcode(fastify, {
+        containerId: currentContainers[0].id
+      })
+
+      await fastify.prisma.parcel.update({
+        where: { id: parcel.id },
+        data: { containerBarcodeId: containerBarcode.id }
+      })
+    }
+  }
 
   await seedParcelLogs(fastify, parcel.id, initialStatus, {
     recipientName: parcel.recipientName,

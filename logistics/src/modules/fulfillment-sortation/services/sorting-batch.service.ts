@@ -12,6 +12,11 @@ import {
 } from '../schemas/sorting-batch.schema.js'
 import { generateSortingBatchEventDescription } from '../states/sorting-batch.state.js'
 import { getNextFacility } from '#modules/routing/service.js'
+import {
+  generateContainerBarcodeCode,
+  getOrCreateActiveContainerBarcode
+} from '#modules/containers/services/container-barcode.service.js'
+import { generateContainerBarcodeEventDescription } from '#modules/containers/container-barcode.state.js'
 
 const MAX_BAG_WEIGHT_G = 30000 // 30kg limit
 const MAX_BAG_VOLUME_CBM = 0.03 // 30ltr limit
@@ -52,7 +57,7 @@ export async function indexSortingBatch(fastify: FastifyInstance) {
     include: {
       facility: true,
       _count: {
-        select: { masterBags: true, looseParcels: true }
+        select: { containerBarcodes: true, looseParcels: true }
       }
     },
     orderBy: { createdAt: 'desc' }
@@ -87,7 +92,7 @@ export async function showSortingBatch(fastify: FastifyInstance, id: number) {
     where: { id },
     include: {
       facility: true,
-      masterBags: true,
+      containerBarcodes: true,
       looseParcels: true
     }
   })
@@ -172,7 +177,7 @@ export async function tunnelScanSortingBatch(
     ((lengthCm * widthCm * heightCm) / 1000000).toFixed(4)
   )
 
-  const initialActiveBag = await getOrCreateActiveMasterBag(
+  const initialActiveBag = await getOrCreateActiveContainerBarcode(
     fastify,
     activeSortingBatch.id,
     currentFacilityId,
@@ -185,33 +190,33 @@ export async function tunnelScanSortingBatch(
     initialActiveBag.totalParcels >= MAX_BAG_PARCELS
 
   const nextBagCode = shouldRolloverBag
-    ? await generateMasterBagCode(fastify, currentFacilityId)
+    ? await generateContainerBarcodeCode(fastify, currentFacilityId)
     : null
 
   const auditedParcel = await fastify.prisma.$transaction(async (tx) => {
-    let targetMasterBagId = initialActiveBag.id
+    let targetContainerBarcodeId = initialActiveBag.id
 
     if (shouldRolloverBag && nextBagCode) {
       if (initialActiveBag.status !== ContainerStatus.Open) {
         throw new Error('Active Master Bag cannot transition to Full.')
       }
-      await tx.masterBag.update({
+      await tx.containerBarcode.update({
         where: { id: initialActiveBag.id },
         data: { status: ContainerStatus.Full }
       })
 
-      await tx.masterBagLog.create({
+      await tx.containerBarcodeLog.create({
         data: {
-          masterBagId: initialActiveBag.id,
+          barcodeId: initialActiveBag.id,
           status: ContainerStatus.Full,
-          description: generateMasterBagEventDescription({
+          description: generateContainerBarcodeEventDescription({
             status: ContainerStatus.Full
           })
         }
       })
 
       const fullBagParcels = await tx.parcel.findMany({
-        where: { masterBagId: initialActiveBag.id },
+        where: { containerBarcodeId: initialActiveBag.id },
         select: { id: true }
       })
       const parcelIds = fullBagParcels.map((p) => p.id)
@@ -233,19 +238,15 @@ export async function tunnelScanSortingBatch(
         })
       }
 
-      const newMasterBag = await tx.masterBag.create({
-        data: {
-          code: nextBagCode,
-          sortingBatchId: activeSortingBatch.id,
-          currentFacilityId,
-          nextFacilityId: nextFacility.id
-        }
+      const newContainerBarcode = await tx.containerBarcode.findFirstOrThrow({
+        where: { sortingBatchId: activeSortingBatch.id }
       })
-      targetMasterBagId = newMasterBag.id
+
+      targetContainerBarcodeId = newContainerBarcode.id
     }
 
-    await tx.masterBag.update({
-      where: { id: targetMasterBagId },
+    await tx.containerBarcode.update({
+      where: { id: targetContainerBarcodeId },
       data: {
         totalParcels: { increment: 1 },
         totalWeight: { increment: simulatedWeightGrams },
@@ -275,7 +276,7 @@ export async function tunnelScanSortingBatch(
     await tx.parcel.update({
       where: { id: parcel.id },
       data: {
-        masterBagId: targetMasterBagId,
+        containerBarcodeId: targetContainerBarcodeId,
         status: ParcelStatus.Sorting
       }
     })
@@ -362,7 +363,7 @@ export async function completeSortingBatch(
   const batch = await fastify.prisma.sortingBatch.findUniqueOrThrow({
     where: { id },
     include: {
-      masterBags: { select: { totalParcels: true } },
+      barcodes: { select: { totalParcels: true } },
       _count: { select: { looseParcels: true } }
     }
   })
@@ -373,7 +374,7 @@ export async function completeSortingBatch(
     )
   }
 
-  const baggedParcelsCount = batch.masterBags.reduce(
+  const baggedParcelsCount = batch.barcodes.reduce(
     (sum, bag) => sum + bag.totalParcels,
     0
   )

@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { CreateParcelCommand } from './parcel.commands.js'
-import { HandoffType, Parcel, ParcelStatus } from '@prisma/client'
+import { HandoffType, Manifest, Parcel, ParcelStatus } from '@prisma/client'
 import { generateTrackingNumbers } from '../../tracking-numbers/service.js'
 import { calculateRoutingPipeline } from '#modules/routing/service.js'
 import { generateSortingCode } from '#commons/utils/sorting-code.js'
@@ -8,6 +8,7 @@ import {
   assertParcelTransition,
   generateParcelEventDescription
 } from '../state-machine.js'
+import { completeManifest } from '#modules/manifests/service.js'
 
 export async function createParcel(
   fastify: FastifyInstance,
@@ -258,7 +259,7 @@ export async function readyForPickupParcel(
   })
 }
 
-export async function pickedUpParcel(
+export async function pickUpParcel(
   fastify: FastifyInstance,
   trackingNumber: string
 ) {
@@ -297,14 +298,14 @@ export async function pickedUpParcel(
   }
 
   return await fastify.prisma.$transaction(async (tx) => {
-    const updatedParcel = await tx.parcel.update({
+    await tx.parcel.update({
       where: { id: parcel.id },
       data: {
         status: ParcelStatus.PickedUp,
         assignedCourierId: courier.id
-      }
+      },
+      include: { manifest: true }
     })
-
     await tx.parcelLog.create({
       data: {
         parcelId: parcel.id,
@@ -318,7 +319,21 @@ export async function pickedUpParcel(
       }
     })
 
-    return updatedParcel
+    const manifest = parcel.manifest as Manifest
+    const totalParcels = manifest.totalParcels
+    const totalPickedUpParcels = await tx.parcel.aggregate({
+      where: { manifestId: manifest.id, status: ParcelStatus.PickedUp },
+      _count: { id: true }
+    })
+    const remainingParcels = totalParcels - totalPickedUpParcels._count.id
+    if (remainingParcels === 0) {
+      await completeManifest(tx, manifest.code)
+    }
+
+    return await tx.parcel.findUniqueOrThrow({
+      where: { id: parcel.id },
+      include: { manifest: true }
+    })
   })
 }
 
@@ -865,6 +880,67 @@ export async function rejectedParcel(
         description: generateParcelEventDescription({
           status: ParcelStatus.Rejected,
           reason: rejectionReason
+        })
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function bagParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string,
+  containerBarcodeId: number
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: {
+      currentFacility: true
+    }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.Bagged,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.currentFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: containerBarcodeId
+      }
+    })
+
+    await tx.containerBarcode.update({
+      where: { id: containerBarcodeId },
+      data: {
+        totalWeight: {
+          increment: updatedParcel.weightGrams
+        },
+        totalCbm: {
+          increment: updatedParcel.calculatedCbm
+        },
+        totalParcels: {
+          increment: 1
+        }
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.currentFacilityId,
+        status: ParcelStatus.Bagged,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Bagged,
+          bagCode: containerBarcodeId.toString(),
+          hubName: facilityName
         })
       }
     })

@@ -1,6 +1,6 @@
 import { generateManifestEventDescription } from '#modules/manifests/state-machine.js'
 import { DispatchContext } from './dispatch.strategy.js'
-import { CourierStatus, ManifestStatus } from '@prisma/client'
+import { ManifestStatus } from '@prisma/client'
 
 export async function handleManifestDispatch({
   tx,
@@ -34,14 +34,19 @@ export async function handleManifestDispatch({
       where: { id: { in: parcelIds } },
       data: { manifestId: manifestId }
     })
-  }
 
-  if (fleetTransport.courierId) {
-    await tx.courierLog.create({
-      data: {
-        courierId: fleetTransport.courierId,
-        status: CourierStatus.Busy
-      }
+    const manifest = await tx.manifest.findUniqueOrThrow({
+      where: { id: manifestId },
+      include: { sector: { select: { facilityId: true } } }
+    })
+
+    await tx.parcelFacilityPipeline.createMany({
+      data: parcelIds.map((parcelId) => ({
+        parcelId,
+        facilityId: manifest.sector.facilityId,
+        departedAt: new Date()
+      })),
+      skipDuplicates: true
     })
   }
 }

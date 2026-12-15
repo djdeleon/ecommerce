@@ -1,8 +1,13 @@
 import { compilePath } from '#commons/utils/path-compiler.js'
 
-const createPath = (path: string) => {
-  const fn = (trackingNumber: string | number) =>
-    compilePath(path, { trackingNumber })
+const createPath = <T extends Record<string, string | number>>(
+  path: string
+) => {
+  const fn = (params: T | string | number) => {
+    const paramObj =
+      typeof params === 'object' ? params : { trackingNumber: params }
+    return compilePath(path, paramObj as Record<string, string | number>)
+  }
   fn.url = path
   return fn
 }
@@ -22,7 +27,7 @@ export const parcels = {
   readyForPickup: createPath(
     '/api/v1/parcels/:trackingNumber/ready-for-pickup'
   ),
-  pickedUp: createPath('/api/v1/parcels/:trackingNumber/picked-up'),
+  pickUp: createPath('/api/v1/parcels/:trackingNumber/pick-up'),
   droppedAtOriginHub: createPath(
     '/api/v1/parcels/:trackingNumber/dropped-at-origin-hub'
   ),
@@ -30,7 +35,7 @@ export const parcels = {
     '/api/v1/parcels/:trackingNumber/departed-from-origin-hub'
   ),
   arrivedAtHub: createPath('/api/v1/parcels/:trackingNumber/arrived-at-hub'),
-  offloaded: createPath('/api/v1/parcels/:trackingNumber/offloaded'),
+  offload: createPath('/api/v1/parcels/:trackingNumber/offload'),
   bagged: createPath('/api/v1/parcels/:trackingNumber/bagged'),
   inCargo: createPath('/api/v1/parcels/:trackingNumber/in-cargo'),
   departedFromHub: createPath(
@@ -44,7 +49,8 @@ export const parcels = {
   ),
   delivered: createPath('/api/v1/parcels/:trackingNumber/delivered'),
   failedDelivery: createPath('/api/v1/parcels/:trackingNumber/failed-delivery'),
-  rejected: createPath('/api/v1/parcels/:trackingNumber/rejected')
+  rejected: createPath('/api/v1/parcels/:trackingNumber/rejected'),
+  bag: createPath('/api/v1/parcels/:trackingNumber/bag/:containerBarcodeId')
 } as const
 
 export const adminParcels = {

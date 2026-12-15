@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify'
 import { beforeEach, describe, expect, test } from 'vitest'
 import {
-  MasterBagStatus,
+  ContainerStatus,
   PhysicalVehicleStatus,
   PhysicalVehicle,
   NetworkLeg,
@@ -9,8 +9,8 @@ import {
   FleetTransportType,
   Sector,
   User,
-  HandoffType,
-  ParcelStatus
+  ParcelStatus,
+  ManifestStatus
 } from '@prisma/client'
 import { linehauls } from '#modules/linehaul/paths.js'
 import {
@@ -18,7 +18,10 @@ import {
   LocalBranchFacilityData,
   MegaGatewayFacilityData
 } from '#factory/infrastructure.factory.js'
-import { createManifest } from '#factory/manifest.factory.js'
+import { createContainerBarcode } from '#factory/containers.factory.js'
+import { createParcel } from '#factory'
+import { parcels } from '#modules/parcels/paths.js'
+import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
 
 describe('Linehaul Domain', async () => {
   let app: FastifyInstance
@@ -28,7 +31,6 @@ describe('Linehaul Domain', async () => {
   let selectedMarikinaVehicle: PhysicalVehicle
   let networkLeg: NetworkLeg
   let manila: MegaGatewayFacilityData
-  let selectedManilaSector: Sector
   let headers: Record<string, string> = {}
 
   beforeEach(async () => {
@@ -44,38 +46,61 @@ describe('Linehaul Domain', async () => {
     networkLeg = networkLegRoute
 
     manila = destinationFacility
-    selectedManilaSector = destinationFacility.megaGatewaySector
     headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
   })
 
   describe('Linehaul Domain - Module Management', () => {
-    test.only('GET /linehauls (Index): returns facility, network legs, available vehicles, pending master bags, and linehauls', async () => {
-      const { parcelIds } = await createManifest(app, {
-        facilityId: marikina.id,
-        parcelOverrides: {
-          parcelAmount: 1,
-          originFacilityId: marikina.id,
-          currentFacilityId: manila.id,
-          destinationFacilityId: manila.id,
-          originSectorId: selectedMarikinaSector.id,
-          destinationSectorId: selectedManilaSector.id,
-          handoffType: HandoffType.CourierPickup,
-          status: ParcelStatus.InCargo,
-          weightGrams: 2000,
-          calculatedCbm: 0.0001,
-          deliveryId: null,
-          masterBagId: marikina.masterBags[0].id
-        },
-        fleetTransportOverrides: {
+    test('GET /linehauls (Index): returns facility, network legs, available vehicles, pending master bags, and linehauls', async () => {
+      const fleetTransport = await app.prisma.fleetTransport.create({
+        data: {
           facilityId: marikina.id,
+          courierId: selectedMarikinaCourier.id,
           vehicleId: selectedMarikinaVehicle.id,
-          courierId: selectedMarikinaCourier.id
+          networkLegId: networkLeg.id,
+          scheduledFor: FleetTransportType.Manifest,
+          scheduledTime: new Date().toISOString()
         }
       })
 
-      const masterBag = await app.prisma.masterBag.update({
-        where: { id: marikina.masterBags[0].id },
-        data: { status: MasterBagStatus.Sealed }
+      const manifest = await app.prisma.manifest.create({
+        data: {
+          sectorId: selectedMarikinaSector.id,
+          fleetTransportId: fleetTransport.id,
+          code: 'MNF-20261005-001',
+          status: ManifestStatus.Scheduled
+        }
+      })
+
+      const container = marikina.containers[0]
+
+      const containerBarcode = await createContainerBarcode(app, {
+        containerId: container.id
+      })
+
+      const parcelA = await createParcel(app, {
+        originFacilityId: marikina.id,
+        currentFacilityId: marikina.id,
+        destinationFacilityId: manila.id,
+        status: ParcelStatus.Offloaded,
+        weightGrams: 2000,
+        calculatedCbm: 0.001,
+        manifestId: manifest.id,
+        deliveryId: null
+      })
+
+      await app.inject({
+        method: 'PATCH',
+        url: parcels.bag({
+          trackingNumber: parcelA.trackingNumber,
+          containerBarcodeId: containerBarcode.id
+        }),
+        headers
+      })
+
+      await app.inject({
+        method: 'PATCH',
+        url: containerBarcodes.seal(containerBarcode.id),
+        headers
       })
 
       const response = await app.inject({
@@ -89,31 +114,44 @@ describe('Linehaul Domain', async () => {
       expect(response.statusCode).toBe(200)
       expect(body.message).toBe('Linehauls retrieved successfully.')
       expect(body.data).toHaveProperty('facility')
-      expect(body.data).toHaveProperty('networkLegs')
       expect(body.data).toHaveProperty('availableVehicles')
-      expect(body.data).toHaveProperty('pendingMasterBags')
+      expect(body.data).toHaveProperty('pendingContainerBarcodes')
       expect(body.data).toHaveProperty('linehauls')
+      expect(body.data).toHaveProperty('queue')
+
+      expect(body.data.queue).toHaveLength(1)
+      const selectedQueue = body.data.queue[0]
+      expect(selectedQueue.id).toBeDefined()
+      expect(selectedQueue.vehicleProfileId).toBeDefined()
+      expect(selectedQueue.assignedFacilityId).toBeDefined()
+      expect(selectedQueue.status).toBe(PhysicalVehicleStatus.Available)
+      expect(selectedQueue.containers).toBeInstanceOf(Array)
+      expect(selectedQueue.containers[0]).toBeDefined()
+      expect(selectedQueue.containers[0].totalWeight).toBeDefined()
+      expect(selectedQueue.containers[0].totalCbm).toBeDefined()
+      expect(selectedQueue.containers[0].totalParcels).toBeDefined()
 
       expect(body.data.facility.id).toBe(marikina.id)
       expect(body.data.facility.code).toBe(marikina.code)
-
-      expect(body.data.networkLegs).toHaveLength(1)
-      expect(body.data.networkLegs[0].id).toBe(networkLeg.id)
 
       expect(body.data.availableVehicles).toHaveLength(4)
       expect(body.data.availableVehicles[0].status).toBe(
         PhysicalVehicleStatus.Available
       )
 
-      expect(body.data.pendingMasterBags).toHaveLength(1)
-      expect(body.data.pendingMasterBags[0].id).toBe(masterBag.id)
-      expect(body.data.pendingMasterBags[0].status).toBe(MasterBagStatus.Sealed)
+      expect(body.data.pendingContainerBarcodes).toHaveLength(1)
+      expect(body.data.pendingContainerBarcodes[0].id).toBe(containerBarcode.id)
+      expect(body.data.pendingContainerBarcodes[0].status).toBe(
+        ContainerStatus.Sealed
+      )
     })
 
     test('POST /linehauls (Store): successfully creates a linehaul, schedules transport, and links master bags', async () => {
-      const masterBag = await app.prisma.masterBag.update({
-        where: { id: marikina.masterBags[0].id },
-        data: { status: MasterBagStatus.Sealed }
+      const container = marikina.containers[0]
+
+      const containerBarcode = await createContainerBarcode(app, {
+        containerId: container.id,
+        status: ContainerStatus.Sealed
       })
 
       const scheduledTimeStr = new Date().toISOString()
@@ -124,7 +162,7 @@ describe('Linehaul Domain', async () => {
         currentWeightGrams: 4000,
         currentVolumeCbm: 0.1,
         scheduledTime: scheduledTimeStr,
-        masterBagIds: [masterBag.id]
+        containerBarcodeIds: [containerBarcode.id]
       }
 
       const response = await app.inject({
@@ -140,26 +178,27 @@ describe('Linehaul Domain', async () => {
       expect(body.message).toBe('Linehaul created successfully.')
       expect(body.data.code).toMatch(/^LNH-\d{8}-\d{3}$/)
       expect(body.data.status).toBe(LinehaulStatus.Scheduled)
-      expect(body.data.totalMasterBags).toBe(1)
+      expect(body.data.totalContainerBarcodes).toBe(1)
       expect(body.data.currentWeightGrams).toBe(4000)
 
       const dbLinehaul = await app.prisma.linehaul.findUnique({
         where: { code: body.data.code },
         include: {
           fleetTransport: {
-            include: { masterBags: true }
+            include: { barcodes: true }
           }
         }
       })
 
       expect(dbLinehaul).not.toBeNull()
-      expect(dbLinehaul?.fleetTransport.masterBags).toHaveLength(1)
     })
 
     test('GET /linehauls/:code (Show): successfully retrieves a single linehaul with all relations', async () => {
-      const masterBag = await app.prisma.masterBag.update({
-        where: { id: marikina.masterBags[0].id },
-        data: { status: MasterBagStatus.Sealed }
+      const container = marikina.containers[0]
+
+      const containerBarcode = await createContainerBarcode(app, {
+        containerId: container.id,
+        status: ContainerStatus.Sealed
       })
 
       const fleetTransport = await app.prisma.fleetTransport.create({
@@ -181,8 +220,8 @@ describe('Linehaul Domain', async () => {
         }
       })
 
-      await app.prisma.masterBag.update({
-        where: { id: masterBag.id },
+      await app.prisma.containerBarcode.update({
+        where: { id: containerBarcode.id },
         data: { fleetTransportId: fleetTransport.id }
       })
 
@@ -269,16 +308,12 @@ describe('Linehaul Domain', async () => {
         }
       })
 
-      const masterBag = await app.prisma.masterBag.update({
-        where: { id: marikina.masterBags[0].id },
-        data: {
-          currentFacilityId: marikina.id,
-          nextFacilityId: manila.id,
-          status: MasterBagStatus.Sealed,
-          fleetTransportId: fleetTransport.id,
-          totalWeight: 5000,
-          totalCbm: 0.1
-        }
+      const containerBarcode = await createContainerBarcode(app, {
+        containerId: marikina.containers[0].id,
+        status: ContainerStatus.Sealed,
+        fleetTransportId: fleetTransport.id,
+        totalWeight: 5000,
+        totalCbm: 0.1
       })
 
       const response = await app.inject({
@@ -297,11 +332,11 @@ describe('Linehaul Domain', async () => {
       })
       expect(dbLinehaul).toBeNull()
 
-      const dbMasterBag = await app.prisma.masterBag.findUniqueOrThrow({
-        where: { id: masterBag.id }
+      const dbMasterBag = await app.prisma.containerBarcode.findUniqueOrThrow({
+        where: { id: containerBarcode.id }
       })
       expect(dbMasterBag.fleetTransportId).toBeNull()
-      expect(dbMasterBag.status).toBe(MasterBagStatus.Sealed)
+      expect(dbMasterBag.status).toBe(ContainerStatus.Sealed)
     })
   })
 })

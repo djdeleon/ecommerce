@@ -8,7 +8,8 @@ import {
   Container,
   PhysicalVehicle,
   Sector,
-  User
+  User,
+  Prisma
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import { createCourier } from './courier.factory.js'
@@ -18,9 +19,13 @@ import { createUser } from './user.factory.js'
 import { createNetworkLeg } from './network-leg.factory.js'
 import { createContainerProfile } from './containers.factory.js'
 
+type SectorWithBarangays = Prisma.SectorGetPayload<{
+  include: { barangays: true }
+}>
+
 export interface LocalBranchFacilityData extends Facility {
   localBranchToken: string
-  localBranchSector: Sector
+  localBranchSector: SectorWithBarangays
   vehicles: PhysicalVehicle[]
   couriers: User[]
   containers: Container[]
@@ -28,7 +33,7 @@ export interface LocalBranchFacilityData extends Facility {
 
 export interface MegaGatewayFacilityData extends Facility {
   megaGatewayToken: string
-  megaGatewaySector: Sector
+  megaGatewaySector: SectorWithBarangays
 }
 
 /**
@@ -98,7 +103,7 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
     }
   })
 
-  const megaGatewaySector = await createSector(fastify, {
+  const s01 = await createSector(fastify, {
     code: 'NCR-MTR-MNL-S01',
     zone: {
       type: 'Polygon',
@@ -113,6 +118,11 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
     },
     barangayIds: ['1380601148'],
     facilityId: megaGateway.id
+  })
+
+  const megaGatewaySector = await fastify.prisma.sector.findUniqueOrThrow({
+    where: { id: s01.id },
+    include: { barangays: true }
   })
 
   const megaGatewayProfile = await fastify.prisma.vehicleProfile.create({
@@ -194,7 +204,7 @@ export async function localBranchFacility(
     }
   })
 
-  const localBranchSector = await createSector(fastify, {
+  const s01 = await createSector(fastify, {
     code: 'S01',
     zone: {
       type: 'Polygon',
@@ -209,6 +219,11 @@ export async function localBranchFacility(
     },
     barangayIds: ['1380700001'],
     facilityId: localBranch.id
+  })
+
+  const localBranchSector = await fastify.prisma.sector.findUniqueOrThrow({
+    where: { id: s01.id },
+    include: { barangays: true }
   })
 
   await createNetworkLeg(fastify, {
@@ -233,13 +248,13 @@ export async function localBranchFacility(
     data: {
       brand: 'Mitsubishi',
       modelName: 'L300',
-      variant: 'Van',
-      maxWeightCapacityG: 2000000,
-      maxUsableVolumeCbm: 5.0,
+      variant: 'Aluminum Van',
+      maxWeightCapacityG: 1000000,
+      maxUsableVolumeCbm: 3.3,
       allocationVolumeTarget: 0.75,
-      lengthMm: 4000,
+      lengthMm: 4200,
       widthMm: 1700,
-      heightMm: 1800,
+      heightMm: 1900,
       type: VehicleType.Van
     }
   })
@@ -265,14 +280,14 @@ export async function localBranchFacility(
   const mcProfile = await fastify.prisma.vehicleProfile.create({
     data: {
       brand: 'Honda',
-      modelName: 'Wave',
-      variant: 'Underbone',
-      maxWeightCapacityG: 115000,
-      maxUsableVolumeCbm: 0.007,
-      allocationVolumeTarget: 0.75,
-      lengthMm: 1900,
-      widthMm: 700,
-      heightMm: 1000,
+      modelName: 'Wave RSX Drum',
+      variant: 'Large Saddlebag',
+      maxWeightCapacityG: 60000,
+      maxUsableVolumeCbm: 0.18,
+      allocationVolumeTarget: 0.7,
+      lengthMm: 500,
+      widthMm: 500,
+      heightMm: 720,
       type: VehicleType.Motorcycle
     }
   })
@@ -323,7 +338,8 @@ export async function localBranchFacility(
   })
 
   const containers = await fastify.prisma.container.findMany({
-    where: { currentFacilityId: localBranch.id }
+    where: { currentFacilityId: localBranch.id },
+    include: { profile: true }
   })
 
   const localBranchData = {

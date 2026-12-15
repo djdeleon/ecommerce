@@ -16,6 +16,7 @@ import {
   LocalBranchFacilityData,
   MegaGatewayFacilityData
 } from '#factory/infrastructure.factory.js'
+import { createParcel } from '#factory'
 
 describe('Manifest Domain', async () => {
   let app: FastifyInstance
@@ -23,8 +24,8 @@ describe('Manifest Domain', async () => {
   let selectedMarikinaSector: Sector
   let selectedMarikinaVehicle: PhysicalVehicle
   let selectedMarikinaCourier: User
-  let megaGateway: MegaGatewayFacilityData
-  let selectedMegaGatewaySector: Sector
+  let manila: MegaGatewayFacilityData
+  let selectedManilaSector: Sector
   let headers: Record<string, string> = {}
 
   beforeEach(async () => {
@@ -38,8 +39,8 @@ describe('Manifest Domain', async () => {
     selectedMarikinaVehicle = originFacility.vehicles[0]
     selectedMarikinaCourier = originFacility.couriers[0]
 
-    megaGateway = destinationFacility
-    selectedMegaGatewaySector = destinationFacility.megaGatewaySector
+    manila = destinationFacility
+    selectedManilaSector = destinationFacility.megaGatewaySector
     headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
   })
 
@@ -67,26 +68,24 @@ describe('Manifest Domain', async () => {
         data: { number: `TRK-${Date.now()}` }
       })
 
-      const parcel = await app.prisma.parcel.create({
-        data: {
-          trackingNumber: trackingNumberRel.number,
-          weightGrams: 1500,
-          lengthCm: 20,
-          heightCm: 10,
-          widthCm: 15,
-          calculatedCbm: 0.003,
-          declaredValue: 500,
-          originSectorId: selectedMarikinaSector.id,
-          destinationSectorId: selectedMegaGatewaySector.id,
-          originFacilityId: marikina.id,
-          sortingCode: 'CACHE-01',
-          routingPipeline: 'PIPELINE-01',
-          recipientName: 'Juan Dela Cruz',
-          recipientPhone: '09171234567',
-          recipientAddress: '123 Test St',
-          recipientBarangayId: '1380601148',
-          status: ParcelStatus.ReadyForPickup
-        }
+      const parcel = await createParcel(app, {
+        trackingNumber: trackingNumberRel.number,
+        weightGrams: 1500,
+        lengthCm: 20,
+        heightCm: 10,
+        widthCm: 15,
+        calculatedCbm: 0.003,
+        declaredValue: 500,
+        originSectorId: selectedMarikinaSector.id,
+        destinationSectorId: selectedManilaSector.id,
+        originFacilityId: marikina.id,
+        currentFacilityId: null,
+        destinationFacilityId: manila.id,
+        recipientName: 'Juan Dela Cruz',
+        recipientPhone: '09171234567',
+        recipientAddress: '123 Test St',
+        recipientBarangayId: '1380601148',
+        status: ParcelStatus.ReadyForPickup
       })
 
       const scheduledTimeStr = new Date().toISOString()
@@ -94,8 +93,8 @@ describe('Manifest Domain', async () => {
         sectorId: selectedMarikinaSector.id,
         courierId: selectedMarikinaCourier.id,
         vehicleId: selectedMarikinaVehicle.id,
-        currentWeightGrams: 1500,
-        currentVolumeCbm: 0.003,
+        totalWeight: 1500,
+        totalCbm: 0.003,
         scheduledTime: scheduledTimeStr,
         parcelIds: [parcel.id]
       }
@@ -113,8 +112,8 @@ describe('Manifest Domain', async () => {
       expect(body.message).toBe('Manifest created successfully.')
       expect(body.data.code).toMatch(/^MNF-\d{8}-\d{3}$/)
       expect(body.data.totalParcels).toBe(1)
-      expect(body.data.currentWeightGrams).toBe(1500)
-      expect(body.data.currentVolumeCbm).toBe(0.003)
+      expect(body.data.totalWeight).toBe(1500)
+      expect(body.data.totalCbm).toBe(0.003)
 
       // Verify database side-effects
       const dbManifest = await app.prisma.manifest.findUnique({
@@ -129,7 +128,7 @@ describe('Manifest Domain', async () => {
       expect(dbManifest).not.toBeNull()
       expect(dbManifest?.status).toBe(ManifestStatus.Scheduled)
       expect(dbManifest?.sectorId).toBe(selectedMarikinaSector.id)
-      expect(dbManifest?.currentWeightGrams).toBe(1500)
+      expect(dbManifest?.totalWeight).toBe(1500)
 
       expect(dbManifest?.fleetTransportId).toBeTruthy()
       expect(dbManifest?.fleetTransport).toMatchObject({
@@ -137,6 +136,7 @@ describe('Manifest Domain', async () => {
         vehicleId: selectedMarikinaVehicle.id,
         courierId: selectedMarikinaCourier.id
       })
+      expect(body.data.fleetTransport.route).toBeDefined()
 
       expect(dbManifest?.logs).toHaveLength(1)
       expect(dbManifest?.logs[0].status).toBe(ManifestStatus.Scheduled)
@@ -152,7 +152,7 @@ describe('Manifest Domain', async () => {
         parcelOverrides: {
           parcelAmount: 2,
           originFacilityId: marikina.id,
-          destinationFacilityId: megaGateway.id,
+          destinationFacilityId: manila.id,
           status: ParcelStatus.OutForDelivery
         },
         manifestOverrides: {
@@ -183,19 +183,19 @@ describe('Manifest Domain', async () => {
         parcelOverrides: {
           parcelAmount: 2,
           originFacilityId: marikina.id,
-          destinationFacilityId: megaGateway.id,
+          destinationFacilityId: manila.id,
           status: ParcelStatus.OutForDelivery
         },
         manifestOverrides: {
-          currentWeightGrams: 1000,
-          currentVolumeCbm: 0.002,
+          totalWeight: 1000,
+          totalCbm: 0.002,
           status: ManifestStatus.Scheduled
         }
       })
 
       const updatePayload = {
-        currentWeightGrams: 2500,
-        currentVolumeCbm: 0.005,
+        totalWeight: 2500,
+        totalCbm: 0.005,
         status: ManifestStatus.Accumulating
       }
 
@@ -210,14 +210,14 @@ describe('Manifest Domain', async () => {
 
       expect(response.statusCode).toBe(200)
       expect(body.message).toBe('Manifest updated successfully.')
-      expect(body.data.currentWeightGrams).toBe(2500)
-      expect(body.data.currentVolumeCbm).toBe(0.005)
+      expect(body.data.totalWeight).toBe(2500)
+      expect(body.data.totalCbm).toBe(0.005)
       expect(body.data.status).toBe(ManifestStatus.Accumulating)
 
       const dbManifest = await app.prisma.manifest.findUnique({
         where: { code: manifest.code }
       })
-      expect(dbManifest?.currentWeightGrams).toBe(2500)
+      expect(dbManifest?.totalWeight).toBe(2500)
       expect(dbManifest?.status).toBe(ManifestStatus.Accumulating)
     })
 
@@ -226,7 +226,7 @@ describe('Manifest Domain', async () => {
         parcelOverrides: {
           parcelAmount: 2,
           originFacilityId: marikina.id,
-          destinationFacilityId: megaGateway.id,
+          destinationFacilityId: manila.id,
           status: ParcelStatus.OutForDelivery
         },
         manifestOverrides: {
@@ -266,7 +266,7 @@ describe('Manifest Domain', async () => {
           parcelOverrides: {
             parcelAmount: 2,
             originFacilityId: marikina.id,
-            destinationFacilityId: megaGateway.id,
+            destinationFacilityId: manila.id,
             status: ParcelStatus.OutForDelivery
           }
         })
@@ -307,7 +307,7 @@ describe('Manifest Domain', async () => {
           parcelOverrides: {
             parcelAmount: 2,
             originFacilityId: marikina.id,
-            destinationFacilityId: megaGateway.id,
+            destinationFacilityId: manila.id,
             status: ParcelStatus.OutForDelivery
           },
           manifestOverrides: { status: ManifestStatus.Completed }
@@ -334,7 +334,7 @@ describe('Manifest Domain', async () => {
           parcelOverrides: {
             parcelAmount: 2,
             originFacilityId: marikina.id,
-            destinationFacilityId: megaGateway.id,
+            destinationFacilityId: manila.id,
             status: ParcelStatus.PickedUp
           },
           manifestOverrides: { status: ManifestStatus.Accumulating }
@@ -371,7 +371,7 @@ describe('Manifest Domain', async () => {
           parcelOverrides: {
             parcelAmount: 2,
             originFacilityId: marikina.id,
-            destinationFacilityId: megaGateway.id,
+            destinationFacilityId: manila.id,
             status: ParcelStatus.ReadyForPickup
           },
           manifestOverrides: { status: ManifestStatus.Accumulating }
@@ -398,7 +398,7 @@ describe('Manifest Domain', async () => {
           parcelOverrides: {
             parcelAmount: 2,
             originFacilityId: marikina.id,
-            destinationFacilityId: megaGateway.id,
+            destinationFacilityId: manila.id,
             status: ParcelStatus.OutForDelivery
           },
           manifestOverrides: { status: ManifestStatus.Scheduled }
@@ -443,7 +443,7 @@ describe('Manifest Domain', async () => {
           parcelOverrides: {
             parcelAmount: 2,
             originFacilityId: marikina.id,
-            destinationFacilityId: megaGateway.id,
+            destinationFacilityId: manila.id,
             status: ParcelStatus.OutForDelivery
           },
           manifestOverrides: { status: ManifestStatus.Completed }

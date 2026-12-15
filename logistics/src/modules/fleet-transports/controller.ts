@@ -12,7 +12,8 @@ import {
   schedules,
   showFleetTransport,
   storeFleetTransport,
-  updateFleetTransport
+  updateFleetTransport,
+  offloadFleetTransport
 } from './service.js'
 import parseId from '#commons/utils/id-parser.js'
 import {
@@ -151,6 +152,19 @@ export async function returnFleetTransportHandler(
   return reply.status(200).send({
     message: 'Fleet Transport returned successfully.',
     data: await returnFleetTransport(request.server, parseId(request.params.id))
+  })
+}
+
+export async function offloadFleetTransportHandler(
+  request: FastifyRequest<{ Params: FleetTransportParams }>,
+  reply: FastifyReply
+) {
+  return reply.status(200).send({
+    message: 'Fleet Transport offloaded successfully.',
+    data: await offloadFleetTransport(
+      request.server,
+      parseId(request.params.id)
+    )
   })
 }
 

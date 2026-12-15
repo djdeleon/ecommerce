@@ -5,6 +5,7 @@ import {
 } from '../schema/container-barcode.schema.js'
 import { ContainerStatus } from '@prisma/client'
 import { renderLabelContainerBarcode } from '../container-barcode-render-label.js'
+import { assertContainerBarcodeTransition } from '../container-barcode.state.js'
 
 // Format: [FACILITY_CODE]-[YYYYMMDD]-CB-[SEQUENCE] e.g., GW-MNL-01-20261005-CB-001
 export async function generateContainerBarcodeCode(
@@ -39,17 +40,16 @@ export async function generateContainerBarcodeCode(
 export async function getOrCreateActiveContainerBarcode(
   fastify: FastifyInstance,
   sortingBatchId: number,
-  containerId: number,
-  facilityId: number
+  currentFacilityId: number,
+  nextFacilityId: number
 ) {
   let containerBarcode = await fastify.prisma.containerBarcode.findFirst({
     where: {
       status: ContainerStatus.Open,
-      sortingBatchId,
-      containerId
+      sortingBatchId
     },
     include: {
-      Container: {
+      container: {
         include: {
           profile: true,
           currentFacility: true,
@@ -60,16 +60,23 @@ export async function getOrCreateActiveContainerBarcode(
   })
 
   if (!containerBarcode) {
-    const code = await generateContainerBarcodeCode(fastify, facilityId)
+    const container = await fastify.prisma.container.findFirstOrThrow({
+      where: {
+        currentFacilityId,
+        nextFacilityId
+      }
+    })
+
+    const code = await generateContainerBarcodeCode(fastify, currentFacilityId)
     containerBarcode = await fastify.prisma.containerBarcode.create({
       data: {
         code,
         sortingBatchId,
-        containerId,
+        containerId: container.id,
         status: ContainerStatus.Open
       },
       include: {
-        Container: {
+        container: {
           include: {
             profile: true,
             currentFacility: true,
@@ -86,7 +93,7 @@ export async function getOrCreateActiveContainerBarcode(
 export async function indexContainerBarcode(fastify: FastifyInstance) {
   return await fastify.prisma.containerBarcode.findMany({
     include: {
-      Container: {
+      container: {
         include: {
           profile: true,
           currentFacility: true,
@@ -122,7 +129,7 @@ export async function storeContainerBarcode(
       code
     },
     include: {
-      Container: {
+      container: {
         include: {
           profile: true,
           currentFacility: true,
@@ -140,7 +147,7 @@ export async function showContainerBarcode(
   return await fastify.prisma.containerBarcode.findUniqueOrThrow({
     where: { id },
     include: {
-      Container: {
+      container: {
         include: {
           profile: true,
           currentFacility: true,
@@ -160,7 +167,7 @@ export async function updateContainerBarcode(
     where: { id },
     data,
     include: {
-      Container: {
+      container: {
         include: {
           profile: true,
           currentFacility: true,
@@ -189,7 +196,7 @@ export async function fullContainerBarcode(
       where: { id },
       data: { status: ContainerStatus.Full },
       include: {
-        Container: {
+        container: {
           include: {
             profile: true,
             currentFacility: true,
@@ -215,12 +222,24 @@ export async function sealContainerBarcode(
   fastify: FastifyInstance,
   id: number
 ) {
+  const containerBarcode =
+    await fastify.prisma.containerBarcode.findUniqueOrThrow({
+      where: { id }
+    })
+
+  assertContainerBarcodeTransition(
+    containerBarcode.status,
+    ContainerStatus.Sealed,
+    containerBarcode.code
+  )
+
   return await fastify.prisma.$transaction(async (tx) => {
-    const barcode = await tx.containerBarcode.update({
+    const containerBarcode = await tx.containerBarcode.update({
       where: { id },
       data: { status: ContainerStatus.Sealed },
       include: {
-        Container: {
+        parcels: true,
+        container: {
           include: {
             profile: true,
             currentFacility: true,
@@ -232,13 +251,13 @@ export async function sealContainerBarcode(
 
     await tx.containerBarcodeLog.create({
       data: {
-        barcodeId: barcode.id,
+        barcodeId: containerBarcode.id,
         status: ContainerStatus.Sealed,
-        description: `Container barcode ${barcode.code} sealed successfully.`
+        description: `Container barcode ${containerBarcode.code} sealed successfully.`
       }
     })
 
-    return barcode
+    return containerBarcode
   })
 }
 
@@ -251,7 +270,7 @@ export async function deliverContainerBarcode(
       where: { id },
       data: { status: ContainerStatus.Delivered },
       include: {
-        Container: {
+        container: {
           include: {
             profile: true,
             currentFacility: true,
@@ -282,7 +301,7 @@ export async function unbagContainerBarcode(
       where: { id },
       data: { status: ContainerStatus.Unbagged },
       include: {
-        Container: {
+        container: {
           include: {
             profile: true,
             currentFacility: true,
@@ -312,7 +331,7 @@ export async function labelContainerBarcode(
     await fastify.prisma.containerBarcode.findUniqueOrThrow({
       where: { id },
       include: {
-        Container: {
+        container: {
           include: {
             currentFacility: true,
             nextFacility: true

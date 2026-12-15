@@ -15,8 +15,6 @@ export const LinehaulSchema = Type.Object({
   fleetTransportId: PositiveIntId,
   code: Type.String({ minLength: 1, maxLength: 50 }),
   status: LinehaulStatusSchema,
-  currentWeightGrams: Type.Integer({ minimum: 0 }),
-  currentVolumeCbm: Type.Number({ minimum: 0 }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' })
 })
@@ -27,9 +25,7 @@ export const StoreLinehaulBodySchema = Type.Object({
   courierId: Type.Optional(Type.Integer({ minimum: 0 })),
   vehicleId: PositiveIntId,
   scheduledTime: Type.String({ format: 'date-time' }),
-  masterBagIds: Type.Array(PositiveIntId, { minItems: 1 }),
-  currentWeightGrams: Type.Integer({ minimum: 0 }),
-  currentVolumeCbm: Type.Number({ minimum: 0 })
+  containerBarcodeIds: Type.Array(PositiveIntId, { minItems: 1 })
 })
 
 export const StoreLinehaulSchema = {
@@ -52,8 +48,8 @@ export const UpdateLinehaulBodySchema = Type.Partial(
   Type.Object({
     networkLegId: PositiveIntId,
     status: LinehaulStatusSchema,
-    currentWeightGrams: Type.Integer({ minimum: 0 }),
-    currentVolumeCbm: Type.Number({ minimum: 0 })
+    totalWeightGrams: Type.Integer({ minimum: 0 }),
+    totalVolumeCbm: Type.Number({ minimum: 0 })
   }),
   {
     minProperties: 1 // Reject empty `{}` payloads on update

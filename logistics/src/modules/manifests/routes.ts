@@ -1,11 +1,6 @@
-import { FastifyInstance } from 'fastify'
 import {
-  CreateManifestBody,
   CreateManifestSchema,
-  ManifestParams,
-  ManifestParamsSchema,
   ManifestRouteParamsSchema,
-  UpdateManifestBody,
   UpdateManifestSchema
 } from './schema.js'
 import { userAuth } from '#commons/middlewares/user-auth.js'
@@ -14,31 +9,32 @@ import {
   accumulateManifestHandler,
   cancelManifestHandler,
   completeManifestHandler,
-  createManifestHandler,
+  storeManifestHandler,
   deleteManifestHandler,
   indexManifestHandler,
   showManifestHandler,
   updateManifestHandler
 } from './controller.js'
 import { facilityGuard } from '#commons/middlewares/facility-guard.js'
+import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 
-export default async function routes(fastify: FastifyInstance) {
+export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.get(
     manifests.index,
     { preHandler: [userAuth, facilityGuard] },
     indexManifestHandler
   )
 
-  fastify.post<{ Body: CreateManifestBody }>(
+  fastify.post(
     manifests.store,
     {
       schema: CreateManifestSchema,
       preHandler: [userAuth, facilityGuard]
     },
-    createManifestHandler
+    storeManifestHandler
   )
 
-  fastify.get<{ Params: ManifestParams }>(
+  fastify.get(
     manifests.show.url,
     {
       schema: ManifestRouteParamsSchema,
@@ -47,7 +43,7 @@ export default async function routes(fastify: FastifyInstance) {
     showManifestHandler
   )
 
-  fastify.put<{ Params: ManifestParams; Body: UpdateManifestBody }>(
+  fastify.put(
     manifests.update.url,
     {
       schema: UpdateManifestSchema,
@@ -56,34 +52,34 @@ export default async function routes(fastify: FastifyInstance) {
     updateManifestHandler
   )
 
-  fastify.patch<{ Params: ManifestParams }>(
+  fastify.patch(
     manifests.accumulate.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema
+      schema: ManifestRouteParamsSchema
     },
     accumulateManifestHandler
   )
 
-  fastify.patch<{ Params: ManifestParams }>(
+  fastify.patch(
     manifests.complete.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema
+      schema: ManifestRouteParamsSchema
     },
     completeManifestHandler
   )
 
-  fastify.patch<{ Params: ManifestParams }>(
+  fastify.patch(
     manifests.cancel.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema
+      schema: ManifestRouteParamsSchema
     },
     cancelManifestHandler
   )
 
-  fastify.delete<{ Params: ManifestParams }>(
+  fastify.delete(
     manifests.delete.url,
     {
       schema: ManifestRouteParamsSchema,

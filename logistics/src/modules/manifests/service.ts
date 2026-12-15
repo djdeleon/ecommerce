@@ -13,6 +13,11 @@ import {
 } from './state-machine.js'
 import { CreateManifestBody, UpdateManifestBody } from './schema.js'
 import { queueAllocatorManifest } from './utils/queue-allocator.js'
+import {
+  calculateOsrmRoundtripRoute,
+  CoordinatePoint
+} from '#modules/routing/service.js'
+import { PrismaClient } from '@prisma/client/extension'
 
 export async function generateManifestCode(
   fastify: FastifyInstance
@@ -42,11 +47,6 @@ async function updateAndLogManifest(
   manifestId: number,
   newStatus: ManifestStatus
 ) {
-  const updatedManifest = await tx.manifest.update({
-    where: { id: manifestId },
-    data: { status: newStatus }
-  })
-
   await tx.manifestLog.create({
     data: {
       manifestId,
@@ -56,7 +56,10 @@ async function updateAndLogManifest(
     }
   })
 
-  return updatedManifest
+  return await tx.manifest.update({
+    where: { id: manifestId },
+    data: { status: newStatus }
+  })
 }
 
 // export async function indexManifest(
@@ -261,7 +264,176 @@ export async function indexManifest(
   }
 }
 
-export async function createManifest(
+// export async function storeManifest(
+//   fastify: FastifyInstance,
+//   facilityId: number,
+//   data: CreateManifestBody
+// ) {
+//   const sanitizedCourierId =
+//     data.courierId === 0 || !data.courierId ? null : data.courierId
+//   const code = await generateManifestCode(fastify)
+
+//   const result = await fastify.prisma.$transaction(async (tx) => {
+//     const fleetTransport = await tx.fleetTransport.create({
+//       data: {
+//         facilityId,
+//         courierId: sanitizedCourierId,
+//         vehicleId: data.vehicleId,
+//         scheduledTime: new Date(data.scheduledTime),
+//         scheduledFor: FleetTransportType.Manifest
+//       }
+//     })
+
+//     const manifest = await tx.manifest.create({
+//       data: {
+//         sectorId: data.sectorId,
+//         fleetTransportId: fleetTransport.id,
+//         code,
+//         status: ManifestStatus.Scheduled,
+//         totalWeight: data.totalWeight,
+//         totalCbm: data.totalCbm
+//       },
+//       include: { parcels: true }
+//     })
+
+//     await tx.manifestLog.create({
+//       data: {
+//         manifestId: manifest.id,
+//         status: ManifestStatus.Scheduled,
+//         description: generateManifestEventDescription({
+//           status: ManifestStatus.Scheduled
+//         }),
+//         recordedAt: new Date()
+//       }
+//     })
+
+//     const updatedParcels = await tx.parcel.updateManyAndReturn({
+//       where: { id: { in: data.parcelIds } },
+//       data: { manifestId: manifest.id }
+//     })
+
+//     console.log({ fleetTransport })
+//     if (!fleetTransport.route) {
+//       const facilityLoc: any = await tx.$queryRaw`
+//         SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat
+//         FROM facilities WHERE id = ${facilityId}
+//       `.catch(() => [])
+
+//       const facLng = facilityLoc[0]?.lng || 121.04
+//       const facLat = facilityLoc[0]?.lat || 14.5
+
+//       console.log({ facLng, facLat })
+
+//       const updatedManifest = await tx.manifest.findUniqueOrThrow({
+//         where: { id: manifest.id },
+//         include: { parcels: true }
+//       })
+//       console.log({ updatedManifest })
+//       console.log({ updatedParcels })
+
+//       const coordsMap: Record<
+//         number,
+//         { lng: number; lat: number; name?: string }
+//       > = {}
+
+//       const storeIds = [
+//         ...new Set(updatedParcels.map((p) => p.storeId).filter(Boolean))
+//       ]
+//       if (storeIds.length > 0) {
+//         const storesRaw: any = await fastify.prisma.$queryRaw`
+//             SELECT id, name, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat
+//             FROM stores WHERE id = ANY(${storeIds})
+//           `.catch(() => [])
+
+//         storesRaw.forEach((s: any) => {
+//           coordsMap[s.id] = { lng: s.lng, lat: s.lat, name: s.name }
+//         })
+//       }
+//       console.log({ storeIds })
+
+//       const coordinatesList: string[] = [`${facLng},${facLat}`]
+//       const stopDetails: any[] = []
+
+//       updatedParcels.forEach((p) => {
+//         const key = p.storeId
+//         if (!key) throw new Error('ParcelKeyNotFound')
+
+//         const targetCoord = coordsMap[key]
+
+//         if (targetCoord && targetCoord.lng && targetCoord.lat) {
+//           coordinatesList.push(`${targetCoord.lng},${targetCoord.lat}`)
+//           stopDetails.push({
+//             parcelId: p.id,
+//             trackingNumber: p.trackingNumber,
+//             ...{ storeId: p.storeId, storeName: targetCoord.name },
+//             lng: targetCoord.lng,
+//             lat: targetCoord.lat
+//           })
+//         }
+//       })
+
+//       coordinatesList.push(`${facLng},${facLat}`)
+//       console.log({ coordinatesList })
+//       const coordsString = coordinatesList.join(';')
+//       console.log({ coordsString })
+
+//       let osrmRouteData = null
+//       try {
+//         const coordsString = coordinatesList.join(';')
+//         const osrmRes: any = await fetch(
+//           `https://router.project-osrm.org/trip/v1/driving/${coordsString}?source=first&roundtrip=true&overview=full&geometries=geojson`
+//         ).then((res) => res.json())
+//         console.log({ osrmRes })
+
+//         if (osrmRes.trips && osrmRes.trips.length > 0) {
+//           osrmRouteData = osrmRes.trips[0]
+//         } else if (osrmRes.routes && osrmRes.routes.length > 0) {
+//           osrmRouteData = osrmRes.routes[0]
+//         }
+//       } catch (err) {
+//         console.warn('OSRM Route calculation skipped/failed:', err)
+//       }
+//       console.log({ osrmRouteData })
+
+//       await fastify.prisma.fleetTransport.update({
+//         where: { id: fleetTransport.id },
+//         data: { route: osrmRouteData ? osrmRouteData.geometry : undefined }
+//       })
+
+//       await fastify.prisma.manifest.update({
+//         where: { id: manifest.id },
+//         data: { status: ManifestStatus.Accumulating }
+//       })
+//       await fastify.prisma.manifestLog.create({
+//         data: {
+//           manifestId: manifest.id,
+//           status: ManifestStatus.Accumulating,
+//           description: generateManifestEventDescription({
+//             status: ManifestStatus.Accumulating
+//           })
+//         }
+//       })
+//     }
+
+//     return {
+//       manifest,
+//       fleetTransport,
+//       totalParcels: updatedParcels.length
+//     }
+//   })
+
+//   return {
+//     manifestId: result.manifest.id,
+//     code: result.manifest.code,
+//     fleetTransportId: result.fleetTransport.id,
+//     fleetTransport: result.fleetTransport,
+//     totalParcels: result.totalParcels,
+//     totalWeight: result.manifest.totalWeight,
+//     totalCbm: result.manifest.totalCbm
+//   }
+// }
+
+export async function storeManifest(
   fastify: FastifyInstance,
   facilityId: number,
   data: CreateManifestBody
@@ -270,7 +442,7 @@ export async function createManifest(
     data.courierId === 0 || !data.courierId ? null : data.courierId
   const code = await generateManifestCode(fastify)
 
-  const result = await fastify.prisma.$transaction(async (tx) => {
+  const txResult = await fastify.prisma.$transaction(async (tx) => {
     const fleetTransport = await tx.fleetTransport.create({
       data: {
         facilityId,
@@ -287,8 +459,9 @@ export async function createManifest(
         fleetTransportId: fleetTransport.id,
         code,
         status: ManifestStatus.Scheduled,
-        currentWeightGrams: data.currentWeightGrams,
-        currentVolumeCbm: data.currentVolumeCbm
+        totalWeight: data.totalWeight,
+        totalCbm: data.totalCbm,
+        totalParcels: data.totalParcels
       }
     })
 
@@ -308,21 +481,69 @@ export async function createManifest(
       data: { manifestId: manifest.id }
     })
 
+    const facilityLoc: any = await tx.$queryRaw`
+      SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+      FROM facilities WHERE id = ${facilityId}
+    `.catch(() => [])
+
+    const origin: CoordinatePoint = {
+      lng: Number(facilityLoc[0]?.lng) || 121.04,
+      lat: Number(facilityLoc[0]?.lat) || 14.5
+    }
+
+    const storeIds = [
+      ...new Set(
+        updatedParcels
+          .map((p) => p.storeId)
+          .filter((id): id is number => Boolean(id))
+      )
+    ]
+
+    let stops: CoordinatePoint[] = []
+    if (storeIds.length > 0) {
+      const storesRaw: any = await tx.$queryRaw`
+        SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+        FROM stores WHERE id = ANY(${storeIds})
+      `.catch(() => [])
+
+      stops = storesRaw
+        .filter((s: any) => s.lng != null && s.lat != null)
+        .map((s: any) => ({ lng: Number(s.lng), lat: Number(s.lat) }))
+    }
+
     return {
-      manifest,
       fleetTransport,
-      totalParcels: updatedParcels.length
+      manifest,
+      updatedParcels,
+      origin,
+      stops
     }
   })
 
+  let finalFleetTransport = txResult.fleetTransport
+
+  if (!finalFleetTransport.route && txResult.stops.length > 0) {
+    const osrmRoute = await calculateOsrmRoundtripRoute(
+      txResult.origin,
+      txResult.stops
+    )
+
+    if (osrmRoute?.geometry) {
+      finalFleetTransport = await fastify.prisma.fleetTransport.update({
+        where: { id: finalFleetTransport.id },
+        data: { route: osrmRoute.geometry }
+      })
+    }
+  }
+
   return {
-    manifestId: result.manifest.id,
-    code: result.manifest.code,
-    fleetTransportId: result.fleetTransport.id,
-    fleetTransport: result.fleetTransport,
-    totalParcels: result.totalParcels,
-    currentWeightGrams: result.manifest.currentWeightGrams,
-    currentVolumeCbm: result.manifest.currentVolumeCbm
+    manifest: txResult.manifest,
+    code: txResult.manifest.code,
+    fleetTransportId: finalFleetTransport.id,
+    fleetTransport: finalFleetTransport,
+    totalParcels: txResult.updatedParcels.length,
+    totalWeight: txResult.manifest.totalWeight,
+    totalCbm: txResult.manifest.totalCbm
   }
 }
 
@@ -356,11 +577,14 @@ export async function updateManifest(
     where: { code },
     data: {
       ...(data.status !== undefined && { status: data.status }),
-      ...(data.currentWeightGrams !== undefined && {
-        currentWeightGrams: data.currentWeightGrams
+      ...(data.totalWeight !== undefined && {
+        totalWeight: data.totalWeight
       }),
-      ...(data.currentVolumeCbm !== undefined && {
-        currentVolumeCbm: data.currentVolumeCbm
+      ...(data.totalCbm !== undefined && {
+        totalCbm: data.totalCbm
+      }),
+      ...(data.totalParcels !== undefined && {
+        totalParcels: data.totalParcels
       })
     },
     include: {
@@ -435,8 +659,8 @@ export async function accumulateManifest(
   })
 }
 
-export async function completeManifest(fastify: FastifyInstance, code: string) {
-  const manifest = await fastify.prisma.manifest.findUniqueOrThrow({
+export async function completeManifest(prisma: PrismaClient, code: string) {
+  const manifest = await prisma.manifest.findUniqueOrThrow({
     where: { code },
     include: { parcels: true, fleetTransport: true }
   })
@@ -447,21 +671,7 @@ export async function completeManifest(fastify: FastifyInstance, code: string) {
     manifest.code
   )
 
-  const totalParcels = await fastify.prisma.parcel.aggregate({
-    where: { manifestId: manifest.id },
-    _count: { id: true }
-  })
-  const totalPickedUpParcels = await fastify.prisma.parcel.aggregate({
-    where: { manifestId: manifest.id, status: ParcelStatus.PickedUp },
-    _count: { id: true }
-  })
-  const remainingParcels =
-    totalParcels._count.id - totalPickedUpParcels._count.id
-  if (remainingParcels) {
-    throw new Error()
-  }
-
-  return await fastify.prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     return await updateAndLogManifest(tx, manifest.id, ManifestStatus.Completed)
   })
 }

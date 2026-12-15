@@ -4,14 +4,18 @@ import {
   FleetTransportType,
   ContainerStatus,
   PhysicalVehicleStatus,
-  VehicleType
+  VehicleType,
+  ParcelStatus
 } from '@prisma/client'
 import { StoreLinehaulBody, UpdateLinehaulBody } from './schema.js'
 import { storeFleetTransport } from '#modules/fleet-transports/service.js'
-import { queueAllocatorDelivery } from '#modules/deliveries/utils/queue-allocator.js'
+import { createFacility } from '#factory'
+import { queueAllocatorLinehaul } from './utils/queue-allocator.js'
+import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
+import { PrismaClient } from '@prisma/client/extension'
 
 export async function generateLinehaulCode(
-  fastify: FastifyInstance
+  prisma: PrismaClient
 ): Promise<string> {
   const today = new Date()
   const year = today.getFullYear()
@@ -20,7 +24,7 @@ export async function generateLinehaulCode(
 
   const datePrefix = `LNH-${year}${month}${day}`
 
-  const countToday = await fastify.prisma.linehaul.count({
+  const countToday = await prisma.linehaul.count({
     where: {
       code: {
         startsWith: datePrefix
@@ -46,11 +50,66 @@ export async function getFacilityWithGeo(
       type: string
       parentId: number | null
       location: unknown
+      parent: {
+        id: number
+        name: string
+        code: string
+        address: string
+        type: string
+        parentId: number | null
+        location: unknown
+      } | null
+      children: Array<{
+        id: number
+        name: string
+        code: string
+        address: string
+        type: string
+        parentId: number | null
+        location: unknown
+      }>
     }>
   >`
-    SELECT id, name, code, address, type, parent_id AS "parentId", ST_AsGeoJSON(location)::json AS location
-    FROM facilities WHERE id = ${facilityId}
-  `
+      SELECT 
+        f.id, 
+        f.name, 
+        f.code, 
+        f.address, 
+        f.type, 
+        f.parent_id AS "parentId", 
+        ST_AsGeoJSON(f.location)::json AS location,
+        CASE 
+          WHEN p.id IS NOT NULL THEN 
+            json_build_object(
+              'id', p.id,
+              'name', p.name,
+              'code', p.code,
+              'address', p.address,
+              'type', p.type,
+              'parentId', p.parent_id,
+              'location', ST_AsGeoJSON(p.location)::json
+            )
+          ELSE NULL
+        END AS parent,
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'id', c.id,
+              'name', c.name,
+              'code', c.code,
+              'address', c.address,
+              'type', c.type,
+              'parentId', c.parent_id,
+              'location', ST_AsGeoJSON(c.location)::json
+            )
+          ) FILTER (WHERE c.id IS NOT NULL), '[]'::json
+        ) AS children
+      FROM facilities f
+      LEFT JOIN facilities p ON p.id = f.parent_id
+      LEFT JOIN facilities c ON c.parent_id = f.id
+      WHERE f.id = ${facilityId}
+      GROUP BY f.id, p.id
+    `
   return facilityRaw || null
 }
 
@@ -93,6 +152,10 @@ export async function indexLinehauls(
   fastify: FastifyInstance,
   facilityId: number
 ) {
+  await createFacility(fastify, {
+    parentId: facilityId
+  })
+
   const facilityRaw = await getFacilityWithGeo(fastify, facilityId)
 
   const sectorsRaw = await getFacilitySectorsWithGeo(fastify, facilityId)
@@ -119,55 +182,31 @@ export async function indexLinehauls(
       a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
   )
 
-  const parcels = await fastify.prisma.parcel.findMany()
-  console.log({ parcels })
-
-  const eligibleParcelsRaw: any[] = await fastify.prisma.$queryRaw`
-    SELECT 
-      p.id,
-      p.tracking_number AS "trackingNumber",
-      p.destination_sector_id AS "destinationSectorId",
-      p.weight_grams AS "weightGrams",
-      p.calculated_cbm AS "calculatedCbm",
-      p.declared_value AS "declaredValue",
-      p.status,
-      p.created_at AS "createdAt",
-      p.recipient_name AS "customerName",
-      ST_AsGeoJSON(p.recipient_location)::json AS "location"
-    FROM parcels p
-    WHERE p.status = 'bagged'::parcel_status
-      AND p.current_facility_id = ${facilityId}
-      AND p.manifest_id IS NOT NULL
-      AND p.master_bag_id IS NOT NULL
-      AND p.delivery_id IS NULL
-      AND p.destination_sector_id = ANY(${sectorIds})
-    ORDER BY p.destination_sector_id ASC, p.created_at ASC
-  `
-  console.log({ eligibleParcelsRaw })
-
-  const parcelsBySector: Record<number, any[]> = {}
-  eligibleParcelsRaw.forEach((p) => {
-    if (!parcelsBySector[p.destinationSectorId]) {
-      parcelsBySector[p.destinationSectorId] = []
+  const containerBarcodes = await fastify.prisma.containerBarcode.findMany({
+    where: {
+      container: {
+        currentFacilityId: facilityId
+      },
+      status: ContainerStatus.Sealed
     }
-    parcelsBySector[p.destinationSectorId].push(p)
   })
 
-  const queue = queueAllocatorDelivery(parcelsBySector, physicalVehicles)
-
-  console.log({ queue })
+  const queue = queueAllocatorLinehaul(containerBarcodes, physicalVehicles)
 
   // Fetch sealed master bags currently at this facility ready for linehaul dispatch
-  const pendingMasterBags = await fastify.prisma.masterBag.findMany({
-    where: {
-      currentFacilityId: facilityId,
-      status: ContainerStatus.Sealed,
-      fleetTransportId: null
-    },
-    include: {
-      nextFacility: true
-    }
-  })
+  const pendingContainerBarcodes =
+    await fastify.prisma.containerBarcode.findMany({
+      where: {
+        status: ContainerStatus.Sealed,
+        fleetTransportId: null,
+        container: {
+          currentFacilityId: facilityId
+        }
+      },
+      include: {
+        container: { include: { nextFacility: true } }
+      }
+    })
 
   // Fetch existing linehauls scheduled/accumulating at this facility
   const linehauls = await fastify.prisma.linehaul.findMany({
@@ -193,10 +232,10 @@ export async function indexLinehauls(
 
   return {
     facility,
-    networkLegs,
     availableVehicles: physicalVehicles,
-    pendingMasterBags,
-    linehauls
+    pendingContainerBarcodes,
+    linehauls,
+    queue
   }
 }
 
@@ -210,9 +249,7 @@ export async function storeLinehaul(
     courierId,
     vehicleId,
     scheduledTime,
-    masterBagIds,
-    currentWeightGrams,
-    currentVolumeCbm
+    containerBarcodeIds
   } = body
 
   const sanitizedCourierId = !courierId || courierId === 0 ? null : courierId
@@ -224,42 +261,77 @@ export async function storeLinehaul(
       vehicleId,
       networkLegId,
       scheduledTime: new Date(scheduledTime),
-      scheduledFor: FleetTransportType.LineHaul
+      scheduledFor: FleetTransportType.Linehaul
     })
 
-    const code = await generateLinehaulCode(fastify)
+    const containerBarcodes = await Promise.all(
+      containerBarcodeIds.map((barcodeId) =>
+        tx.containerBarcode.update({
+          where: { id: barcodeId },
+          data: { fleetTransportId: fleetTransport.id },
+          include: { parcels: true }
+        })
+      )
+    )
+
+    let runningTotalWeightGrams = 0
+    let runningTotalVolumeCbm = 0
+    let runningTotalParcels = 0
+
+    for (const barcode of containerBarcodes) {
+      runningTotalWeightGrams += barcode.totalWeight
+      runningTotalVolumeCbm += barcode.totalCbm
+      runningTotalParcels += barcode.totalParcels
+      const parcelIds = barcode.parcels.map((p) => p.id)
+
+      if (parcelIds && parcelIds.length) {
+        await tx.parcel.updateMany({
+          where: { id: { in: parcelIds } },
+          data: {
+            status: ParcelStatus.InCargo
+          }
+        })
+
+        await tx.parcelLog.createMany({
+          data: parcelIds.map((parcelId) => ({
+            parcelId,
+            status: ParcelStatus.InCargo,
+            facilityId: fleetTransport.facilityId,
+            description: generateParcelEventDescription({
+              status: ParcelStatus.InCargo,
+              hubName: fleetTransport.facility.name
+            })
+          }))
+        })
+      }
+    }
+
     const linehaul = await tx.linehaul.create({
       data: {
         fleetTransportId: fleetTransport.id,
-        code,
-        currentWeightGrams,
-        currentVolumeCbm
+        code: await generateLinehaulCode(tx),
+        totalWeightGrams: runningTotalWeightGrams,
+        totalVolumeCbm: runningTotalVolumeCbm,
+        totalParcels: runningTotalParcels
       }
     })
 
-    const updatedMasterBags = await tx.masterBag.updateManyAndReturn({
-      where: { id: { in: masterBagIds } },
-      data: {
-        fleetTransportId: fleetTransport.id,
-        status: ContainerStatus.Dispatched
-      }
+    const updatedContainerBarcodes = await tx.containerBarcode.findMany({
+      where: { id: { in: containerBarcodeIds } },
+      include: { parcels: true }
     })
 
     return {
       linehaul,
       fleetTransport,
-      updatedMasterBags
+      updatedContainerBarcodes
     }
   })
 
   return {
-    linehaulId: result.linehaul.id,
-    code: result.linehaul.code,
-    status: result.linehaul.status,
+    ...result.linehaul,
     fleetTransport: result.fleetTransport,
-    totalMasterBags: result.updatedMasterBags.length,
-    currentWeightGrams: result.linehaul.currentWeightGrams,
-    currentVolumeCbm: result.linehaul.currentVolumeCbm
+    containerBarcodes: result.updatedContainerBarcodes
   }
 }
 
@@ -281,9 +353,11 @@ export async function showLinehaul(fastify: FastifyInstance, code: string) {
               destinationFacility: true
             }
           },
-          masterBags: {
+          barcodes: {
             include: {
-              nextFacility: true,
+              container: {
+                include: { nextFacility: true }
+              },
               parcels: true
             }
           }
@@ -339,11 +413,11 @@ export async function updateLinehaul(
       where: { code },
       data: {
         ...(body.status && { status: body.status }),
-        ...(body.currentWeightGrams !== undefined && {
-          currentWeightGrams: body.currentWeightGrams
+        ...(body.totalWeightGrams !== undefined && {
+          totalWeightGrams: body.totalWeightGrams
         }),
-        ...(body.currentVolumeCbm !== undefined && {
-          currentVolumeCbm: body.currentVolumeCbm
+        ...(body.totalVolumeCbm !== undefined && {
+          totalVolumeCbm: body.totalVolumeCbm
         })
       },
       include: {
@@ -354,7 +428,7 @@ export async function updateLinehaul(
             networkLeg: {
               include: { destinationFacility: true }
             },
-            masterBags: true
+            barcodes: true
           }
         },
         parcels: true
@@ -383,7 +457,7 @@ export async function deleteLinehaul(fastify: FastifyInstance, code: string) {
 
   await fastify.prisma.$transaction(async (tx) => {
     // 1. Release master bags associated with this linehaul back to available status
-    await tx.masterBag.updateMany({
+    await tx.containerBarcode.updateMany({
       where: { fleetTransportId: linehaul.fleetTransportId },
       data: {
         fleetTransportId: null,
