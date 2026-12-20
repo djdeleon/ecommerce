@@ -1,4 +1,4 @@
-import { ContainerStatus, UserRole } from '@prisma/client'
+import { ContainerStatus, FleetTransportType, UserRole } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import { describe, beforeEach, test, expect } from 'vitest'
 import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
@@ -8,6 +8,9 @@ import {
 } from '#factory/containers.factory.js'
 import { createFacility } from '#factory/facility.factory.js'
 import { createUser } from '#factory/user.factory.js'
+import { createFleetTransport } from '#factory/fleet-transport.factory.js'
+import { generateManifestCode } from '#modules/manifests/service.js'
+import { createSector } from '#factory/sector.factory.js'
 
 describe('Container Barcode Domain', () => {
   let app: FastifyInstance
@@ -216,6 +219,50 @@ describe('Container Barcode Domain', () => {
       })
       expect(logs.length).toBeGreaterThan(0)
       expect(logs[logs.length - 1].status).toBe(ContainerStatus.Sealed)
+    })
+
+    test('PATCH /container-barcodes/:id/in-cargo: successfully loaded into cargo a container barcode and logs transition', async () => {
+      const fleetTransport = await createFleetTransport(app, {
+        scheduledFor: FleetTransportType.Manifest
+      })
+
+      const sector = await createSector(app)
+
+      await app.prisma.manifest.create({
+        data: {
+          fleetTransportId: fleetTransport.id,
+          code: await generateManifestCode(app),
+          sectorId: sector.id
+        }
+      })
+
+      const barcodeRecord = await createContainerBarcode(app, {
+        code: 'CB-20261005-DEL-01',
+        status: ContainerStatus.Sealed,
+        fleetTransportId: fleetTransport.id
+      })
+
+      const response = await app.inject({
+        method: 'PATCH',
+        url: containerBarcodes.inCargo(barcodeRecord.id),
+        headers
+      })
+
+      const body = response.json()
+      const data = body.data ?? body
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe(
+        'Container Barcode loaded into cargo successfully.'
+      )
+      expect(data?.id).toBe(barcodeRecord.id)
+      expect(data?.status).toBe(ContainerStatus.InCargo)
+
+      const logs = await app.prisma.containerBarcodeLog.findMany({
+        where: { barcodeId: barcodeRecord.id }
+      })
+      expect(logs.length).toBeGreaterThan(0)
+      expect(logs[logs.length - 1].status).toBe(ContainerStatus.InCargo)
     })
 
     test('PATCH /container-barcodes/:id/deliver: successfully delivers a container barcode and logs transition', async () => {

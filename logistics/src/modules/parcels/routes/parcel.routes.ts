@@ -6,7 +6,8 @@ import {
   BaggedSchema,
   BagSchema,
   CreateParcelSchema,
-  DeliveredSchema,
+  DeliverSchema,
+  DeliverySchema,
   DepartedFromHubSchema,
   DepartedFromOriginHubSchema,
   DroppedAtOriginHubSchema,
@@ -24,7 +25,8 @@ import {
   baggedParcelHandler,
   bagParcelHandler,
   createParcelController,
-  deliveredParcelHandler,
+  deliverParcelHandler,
+  deliveryParcelHandler,
   departedFromHubParcelHandler,
   departedFromOriginHubParcelHandler,
   droppedAtOriginHubParcelHandler,
@@ -113,9 +115,9 @@ const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
   )
 
   fastify.patch(
-    parcels.delivered.url,
-    { schema: DeliveredSchema, preHandler: [userAuth] },
-    deliveredParcelHandler
+    parcels.deliver.url,
+    { schema: DeliverSchema, preHandler: [userAuth] },
+    deliverParcelHandler
   )
 
   fastify.patch(
@@ -134,6 +136,12 @@ const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
     parcels.bag.url,
     { schema: BagSchema, preHandler: [userAuth] },
     bagParcelHandler
+  )
+
+  fastify.patch(
+    parcels.delivery.url,
+    { schema: DeliverySchema, preHandler: [userAuth] },
+    deliveryParcelHandler
   )
 }
 

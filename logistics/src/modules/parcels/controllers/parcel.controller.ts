@@ -11,7 +11,8 @@ import {
   baggedParcel,
   bagParcel,
   createParcel,
-  deliveredParcel,
+  deliverParcel,
+  deliveryParcel,
   departedFromHubParcel,
   departedFromOriginHubParcel,
   droppedAtOriginHubParcel,
@@ -27,6 +28,7 @@ import {
   CreateParcelBody,
   FailedDeliveryBody,
   ParcelBagParams,
+  ParcelDeliveryParams,
   ParcelTrackingParams,
   RejectedBody
 } from '../dto/parcel.dto.js'
@@ -199,13 +201,13 @@ export async function outForDeliveryParcelHandler(
   })
 }
 
-export async function deliveredParcelHandler(
+export async function deliverParcelHandler(
   req: FastifyRequest<{ Params: ParcelTrackingParams }>,
   rep: FastifyReply
 ) {
   return rep.code(200).send({
     message: 'Parcel delivered successfully.',
-    data: await deliveredParcel(req.server, req.params.trackingNumber)
+    data: await deliverParcel(req.server, req.params.trackingNumber)
   })
 }
 
@@ -250,6 +252,20 @@ export async function bagParcelHandler(
       req.server,
       req.params.trackingNumber,
       req.params.containerBarcodeId
+    )
+  })
+}
+
+export async function deliveryParcelHandler(
+  req: FastifyRequest<{ Params: ParcelDeliveryParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel assigned to delivery successfully.',
+    data: await deliveryParcel(
+      req.server,
+      req.params.trackingNumber,
+      req.params.deliveryId
     )
   })
 }

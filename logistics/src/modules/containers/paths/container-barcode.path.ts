@@ -14,6 +14,7 @@ export const containerBarcodes = {
   delete: createPath('/api/v1/container-barcodes/:id'),
   full: createPath('/api/v1/container-barcodes/:id/full'),
   seal: createPath('/api/v1/container-barcodes/:id/seal'),
+  inCargo: createPath('/api/v1/container-barcodes/:id/in-cargo'),
   deliver: createPath('/api/v1/container-barcodes/:id/deliver'),
   unbag: createPath('/api/v1/container-barcodes/:id/unbag'),
   label: createPath('/api/v1/container-barcodes/:id/label')

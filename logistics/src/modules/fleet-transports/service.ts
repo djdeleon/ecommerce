@@ -12,7 +12,8 @@ import {
   ParcelStatus,
   PipelineStatus,
   ManifestStatus,
-  Prisma
+  Prisma,
+  LinehaulStatus
 } from '@prisma/client'
 import { generateParcelEventDescription } from '../parcels/state-machine.js'
 import { dispatchHandlers } from './strategies/registry.strategy.js'
@@ -442,7 +443,9 @@ export async function dispatchFleetTransport(
       courier: { include: { user: true } },
       facility: true,
       manifest: { include: { parcels: true } },
+      linehaul: { include: { parcels: true } },
       delivery: { include: { parcels: true } },
+      networkLeg: true,
       barcodes: { include: { parcels: true } }
     }
   })
@@ -518,6 +521,7 @@ export async function dispatchFleetTransport(
         courier: true,
         manifest: true,
         linehaul: true,
+        delivery: { include: { parcels: true } },
         barcodes: true
       }
     })
@@ -534,7 +538,9 @@ export async function arriveFleetTransport(
       vehicle: true,
       courier: true,
       manifest: { include: { parcels: true } },
-      facility: true
+      linehaul: { include: { parcels: true } },
+      facility: true,
+      networkLeg: true
     }
   })
 
@@ -551,14 +557,24 @@ export async function arriveFleetTransport(
       data: { arrivedAt: new Date() }
     })
 
-    const parcelIds = fleetTransport.manifest?.parcels.map((p) => p.id)
+    for (const parcel of fleetTransport.linehaul?.parcels || []) {
+      const targetFacilityId = fleetTransport.networkLeg?.destinationFacilityId
 
-    await tx.parcel.updateMany({
-      where: { id: { in: parcelIds } },
-      data: {
-        currentFacilityId: fleetTransport.facilityId // TODO: the facilityId comes from the previous facility where the transport was created but the facility of where the tranport arrived is where we have to assign (this is for the Linehaul and possible to get in the NetworkLeg) DO THIS IN THE MIDMILE.
-      }
-    })
+      const isDestinationFacility =
+        parcel.destinationFacilityId === targetFacilityId
+
+      const targetStatus = isDestinationFacility
+        ? ParcelStatus.ArrivedAtDestinationHub
+        : ParcelStatus.ArrivedAtHub
+
+      await tx.parcel.update({
+        where: { id: parcel.id },
+        data: {
+          currentFacilityId: targetFacilityId,
+          status: targetStatus
+        }
+      })
+    }
 
     return await tx.fleetTransport.findUniqueOrThrow({
       where: { id: fleetTransport.id },
@@ -566,6 +582,7 @@ export async function arriveFleetTransport(
         vehicle: true,
         courier: true,
         manifest: { include: { parcels: true } },
+        linehaul: { include: { parcels: true } },
         facility: true
       }
     })
@@ -582,17 +599,18 @@ export async function returnFleetTransport(
       vehicle: true,
       courier: true,
       manifest: { include: { parcels: true } },
+      delivery: { include: { parcels: true } },
       facility: true
     }
   })
 
   if (
     !fleetTransport?.arrivedAt &&
-    fleetTransport?.scheduledFor === FleetTransportType.Delivery
+    fleetTransport?.scheduledFor === FleetTransportType.Linehaul
   ) {
     throw {
       statusCode: 400,
-      message: "Cannot arrive a run that hasn't been arrived."
+      message: "Cannot mark as returned if it hasn't arrived."
     }
   }
 
@@ -642,6 +660,7 @@ export async function returnFleetTransport(
         vehicle: true,
         courier: true,
         manifest: { include: { parcels: true } },
+        delivery: { include: { parcels: true } },
         facility: true
       }
     })
@@ -658,22 +677,36 @@ export async function offloadFleetTransport(
       vehicle: true,
       courier: true,
       manifest: { include: { parcels: true } },
+      linehaul: { include: { parcels: true } },
       facility: true
     }
   })
 
-  if (!fleetTransport?.returnedAt) {
+  if (!fleetTransport?.dispatchedAt) {
     throw {
       statusCode: 400,
-      message: "Cannot offload a Fleet Transport that hasn't been returned."
+      message: "Cannot offload a Fleet Transport that hasn't yet dispatched."
     }
   }
 
   return await fastify.prisma.$transaction(async (tx) => {
-    await tx.fleetTransport.update({
-      where: { id },
-      data: { offloadedAt: new Date() }
-    })
+    if (fleetTransport.linehaul) {
+      await tx.fleetTransport.update({
+        where: { id },
+        data: {
+          offloadedAt: new Date(),
+          linehaul: { update: { status: LinehaulStatus.Completed } }
+        }
+      })
+    } else if (fleetTransport.manifest) {
+      await tx.fleetTransport.update({
+        where: { id },
+        data: {
+          offloadedAt: new Date(),
+          manifest: { update: { status: ManifestStatus.Completed } }
+        }
+      })
+    }
 
     const parcelIds = fleetTransport.manifest?.parcels.map((p) => p.id)
 
@@ -731,6 +764,7 @@ export async function offloadFleetTransport(
         vehicle: true,
         courier: true,
         manifest: { include: { parcels: true } },
+        linehaul: { include: { parcels: true } },
         facility: true
       }
     })

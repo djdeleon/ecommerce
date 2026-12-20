@@ -98,8 +98,9 @@ export async function createManifest(
         fleetTransportId: fleetTransport.id,
         code,
         status: initialStatus,
-        currentWeightGrams: 21000,
-        currentVolumeCbm: 0.15,
+        totalWeight: 21000,
+        totalCbm: 0.15,
+        totalParcels: 1,
         ...overrides.manifestOverrides
       }
     })

@@ -2,14 +2,12 @@
  * Combination of Manifest and Fleet Transport
  * - Fleet Transport is needed to transition from First MIle to Mid MIle
  */
-import { createFacility, createParcel } from '#factory'
+import { createParcel } from '#factory'
 import {
-  FacilityType,
   ParcelStatus,
   ManifestStatus,
   PipelineStatus,
   FleetTransportType,
-  SortingBatchStatus,
   ContainerStatus,
   HandoffType,
   Barangay,
@@ -25,12 +23,7 @@ import {
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import { beforeEach, describe, expect, test } from 'vitest'
-import { createSector } from '#factory/sector.factory.js'
-import { createManifest } from '#factory/manifest.factory.js'
-import { createFleetTransport } from '#factory/fleet-transport.factory.js'
 import { fleetTransports } from '#modules/fleet-transports/paths.js'
-import { createSortingBatch } from '#factory/sorting-batch.factory.js'
-import { sortingBatches } from '#modules/fulfillment-sortation/paths/sorting-batch.path.js'
 import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
 import {
   LocalBranchFacilityData,
@@ -79,7 +72,7 @@ describe('First Mile Phase', () => {
       headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
     })
 
-    test.only('Local Branch First-Mile Lifecycle', async () => {
+    test('Local Branch First-Mile Lifecycle', async () => {
       /**
        * Parcel Creation (a parcel can be booked by system: Ecommerce Client Vendor (sender) - HandoffType [SenderDropoff])
        */
@@ -136,6 +129,9 @@ describe('First Mile Phase', () => {
         body: manifestQueuePayload
       })
       const manifestStoreBody = manifestStoreResponse.json()
+      const manifest = manifestStoreBody.data.manifest
+      const selectedVehicleId = manifestStoreBody.data.fleetTransport.vehicleId
+      console.log({ selectedVehicleId })
 
       expect(manifestStoreBody.data.manifest.id).toBe(1)
       expect(manifestStoreBody.data.manifest.status).toBe(
@@ -158,6 +154,7 @@ describe('First Mile Phase', () => {
         headers
       })
       const fleetTransportDispatchBody = fleetTransportDispatchResponse.json()
+      console.log(fleetTransportDispatchBody.data.vehicle)
       expect(fleetTransportDispatchBody.data.manifest.status).toBe(
         ManifestStatus.Accumulating
       )
@@ -219,6 +216,7 @@ describe('First Mile Phase', () => {
         headers
       })
       const fleetTransportOffloadBody = fleetTransportOffloadResponse.json()
+      console.log({ fleetTransportOffloadBody })
       // Fleet Transport Lifecycle complete
       expect(fleetTransportOffloadBody.data.offloadedAt).toBeDefined()
       fleetTransportOffloadBody.data.manifest.parcels.forEach((p: Parcel) =>
@@ -278,6 +276,7 @@ describe('First Mile Phase', () => {
         body: payload
       })
       const linehaulStoreBody = linehaulStoreResponse.json()
+      console.log({ linehaulStoreBody })
 
       /**
        * Two ways of loading the Containers in the Vehicle
@@ -287,6 +286,7 @@ describe('First Mile Phase', () => {
       expect(
         linehaulStoreBody.data.containerBarcodes[0].parcels[0].status
       ).toBe(ParcelStatus.InCargo)
+      expect(linehaulStoreBody.data.status).toBe(LinehaulStatus.Scheduled)
 
       const fleetTransportLinehaul = linehaulStoreBody.data.fleetTransport
 
@@ -311,7 +311,7 @@ describe('First Mile Phase', () => {
 
       expect(fleetTransportLinehaulDispatchBody.data.linehaul).toBeDefined()
       expect(fleetTransportLinehaulDispatchBody.data.linehaul.status).toBe(
-        LinehaulStatus.Scheduled
+        LinehaulStatus.InTransit
       )
       expect(
         fleetTransportLinehaulDispatchBody.data.linehaul.totalWeightGrams
@@ -330,15 +330,92 @@ describe('First Mile Phase', () => {
       expect(fleetTransportLinehaulDispatchBody.data.courier.status).toBe(
         CourierStatus.Busy
       )
-      // Parcel Facility Pipeline Status complete
-      const parcelPipelinesDeparted =
+      // Parcel Marikina Pipeline Status complete
+      const parcelMarikinaPipelinesDeparted =
         await app.prisma.parcelFacilityPipeline.findMany({
-          where: { parcelId: parcel.id },
+          where: { parcelId: parcel.id, facilityId: marikina.id },
           orderBy: { createdAt: 'desc' }
         })
-      expect(parcelPipelinesDeparted[0].status).toBe(PipelineStatus.Departed)
-      expect(parcelPipelinesDeparted[0].arrivedAt).toBeDefined()
-      expect(parcelPipelinesDeparted[0].departedAt).toBeDefined()
+      console.log({ parcelMarikinaPipelinesDeparted })
+      expect(parcelMarikinaPipelinesDeparted).toHaveLength(3)
+      expect(parcelMarikinaPipelinesDeparted[0].status).toBe(
+        PipelineStatus.Departed
+      )
+      expect(parcelMarikinaPipelinesDeparted[0].arrivedAt).toBeDefined()
+      expect(parcelMarikinaPipelinesDeparted[0].departedAt).toBeDefined()
+      // Parcel Manila Pipeline Status complete
+      const parcelManilaPipelinesIncoming =
+        await app.prisma.parcelFacilityPipeline.findMany({
+          where: { parcelId: parcel.id, facilityId: manila.id },
+          orderBy: { createdAt: 'desc' }
+        })
+      console.log({ parcelManilaPipelinesIncoming })
+      expect(parcelManilaPipelinesIncoming).toHaveLength(1)
+      expect(parcelManilaPipelinesIncoming[0].status).toBe(
+        PipelineStatus.Incoming
+      )
+      expect(parcelManilaPipelinesIncoming[0].arrivedAt).toBeDefined()
+      expect(parcelManilaPipelinesIncoming[0].departedAt).toBeNull()
+
+      const containerBarcodeLogs =
+        await app.prisma.containerBarcodeLog.findMany({
+          where: { barcodeId: containerBarcode.id }
+        })
+      expect(containerBarcodeLogs).toHaveLength(2)
+      expect(containerBarcodeLogs[0].status).toBe(ContainerStatus.Open)
+      expect(containerBarcodeLogs[1].status).toBe(ContainerStatus.Sealed)
+
+      const physicalVehicleLogs = await app.prisma.physicalVehicleLog.findMany({
+        where: { physicalVehicleId: selectedVehicleId }
+      })
+      expect(physicalVehicleLogs).toHaveLength(4)
+      expect(physicalVehicleLogs[0].status).toBe(
+        PhysicalVehicleStatus.Available
+      )
+      expect(physicalVehicleLogs[1].status).toBe(
+        PhysicalVehicleStatus.InTransit
+      )
+      expect(physicalVehicleLogs[2].status).toBe(
+        PhysicalVehicleStatus.Available
+      )
+      expect(physicalVehicleLogs[3].status).toBe(
+        PhysicalVehicleStatus.InTransit
+      )
+
+      const courierLogs = await app.prisma.courierLog.findMany({
+        where: { courierId: selectedMarikinaCourier.id }
+      })
+      expect(courierLogs).toHaveLength(4)
+      expect(courierLogs[0].status).toBe(CourierStatus.Available)
+      expect(courierLogs[1].status).toBe(CourierStatus.Busy)
+      expect(courierLogs[2].status).toBe(CourierStatus.Available)
+      expect(courierLogs[3].status).toBe(CourierStatus.Busy)
+
+      const parcelLogs = await app.prisma.parcelLog.findMany({
+        where: { parcelId: parcel.id }
+      })
+      expect(parcelLogs).toHaveLength(8)
+      expect(parcelLogs[0].status).toBe(ParcelStatus.Booked)
+      expect(parcelLogs[1].status).toBe(ParcelStatus.ReadyForPickup)
+      expect(parcelLogs[2].status).toBe(ParcelStatus.PickedUp)
+      expect(parcelLogs[3].status).toBe(ParcelStatus.ArrivedAtOriginHub)
+      expect(parcelLogs[4].status).toBe(ParcelStatus.Offloaded)
+      expect(parcelLogs[5].status).toBe(ParcelStatus.Bagged)
+      expect(parcelLogs[6].status).toBe(ParcelStatus.InCargo)
+      expect(parcelLogs[7].status).toBe(ParcelStatus.DepartedFromOriginHub)
+
+      const parcelAuditLogs = await app.prisma.parcelAuditLog.findMany({
+        where: { parcelId: parcel.id }
+      })
+      expect(parcelAuditLogs).toHaveLength(0)
+
+      const manifestLogs = await app.prisma.manifestLog.findMany({
+        where: { manifestId: manifest.id }
+      })
+      expect(manifestLogs).toHaveLength(3)
+      expect(manifestLogs[0].status).toBe(ManifestStatus.Scheduled)
+      expect(manifestLogs[1].status).toBe(ManifestStatus.Accumulating)
+      expect(manifestLogs[2].status).toBe(ManifestStatus.Completed)
     })
   })
 })

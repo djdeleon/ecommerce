@@ -22,7 +22,7 @@ enum FacilityType {
 enum CourierStatus {
   Available @map("available")
   Busy      @map("busy")
-  Offline   @map("offline")
+  Offline   @map("offline") // not handled yet, since this requires its own endpoint
 }
 
 enum UserRole {
@@ -31,6 +31,76 @@ enum UserRole {
   Clerk    @map("clerk")
   Courier  @map("courier")
   Customer @map("customer")
+}
+
+enum ShippingServiceType {
+  R @map("regular")
+  E @map("express")
+  B @map("bulky")
+}
+
+enum TransitMode {
+  LandShuttle     @map("land_shuttle")     // Micro vertical hops (Branch -> Regional)
+  HighwayLinehaul @map("highway_linehaul") // Macro overland highways (North Luzon -> South Luzon)
+  MaritimeRoro    @map("maritime_roro")    // Inter-island ferry crossing (Cebu -> Luzon)
+  AirFreight      @map("air_freight")
+
+  @@map("transit_mode")
+}
+
+enum VehicleType {
+  Van        @map("van")
+  Truck      @map("truck")
+  Motorcycle @map("motorcycle")
+}
+
+enum PhysicalVehicleStatus {
+  Available   @map("available")
+  InTransit   @map("in_transit")
+  Maintenance @map("maintenance")
+}
+
+enum FleetTransportType {
+  Manifest     @map("manifest")
+  Linehaul     @map("linehaul")
+  Delivery     @map("delivery")
+}
+
+enum ManifestStatus {
+  Scheduled    @map("scheduled")
+  Accumulating @map("accumulating")
+  Completed    @map("completed")
+  Cancelled    @map("cancelled")
+}
+
+enum LinehaulStatus {
+  Scheduled    @map("scheduled")
+  InTransit    @map("in_transit")
+  Completed    @map("completed")
+  Cancelled    @map("cancelled")
+}
+
+enum DeliveryStatus {
+  Scheduled    @map("scheduled")
+  Distributing @map("distributing")
+  Completed    @map("completed")
+  Cancelled    @map("cancelled")
+}
+
+enum ContainerStatus {
+  Open       @map("open")
+  Full       @map("full")
+  Sealed     @map("sealed")
+  InCargo    @map("in_cargo")
+  Delivered  @map("delivered")
+  Unbagged   @map("unbagged")
+}
+
+enum SortingBatchStatus {
+  Scheduled @map("scheduled")
+  Active    @map("active")
+  Completed @map("completed")
+  Cancelled @map("cancelled")
 }
 
 enum HandoffType {
@@ -65,75 +135,6 @@ enum ParcelStatus {
   Rejected                @map("rejected")
 
   @@map("parcel_status")
-}
-
-enum ShippingServiceType {
-  R @map("regular")
-  E @map("express")
-  B @map("bulky")
-}
-
-enum TransitMode {
-  LandShuttle     @map("land_shuttle")     // Micro vertical hops (Branch -> Regional)
-  HighwayLinehaul @map("highway_linehaul") // Macro overland highways (North Luzon -> South Luzon)
-  MaritimeRoro    @map("maritime_roro")    // Inter-island ferry crossing (Cebu -> Luzon)
-  AirFreight      @map("air_freight")
-
-  @@map("transit_mode")
-}
-
-enum VehicleType {
-  Van        @map("van")
-  Truck      @map("truck")
-  Motorcycle @map("motorcycle")
-}
-
-enum PhysicalVehicleStatus {
-  Available   @map("available")
-  InTransit   @map("in_transit")
-  Maintenance @map("maintenance")
-}
-
-enum ContainerStatus {
-  Open       @map("open")
-  Full       @map("full")
-  Sealed     @map("sealed")
-  Delivered  @map("delivered")
-  Unbagged   @map("unbagged")
-}
-
-enum SortingBatchStatus {
-  Scheduled @map("scheduled")
-  Active    @map("active")
-  Completed @map("completed")
-  Cancelled @map("cancelled")
-}
-
-enum ManifestStatus {
-  Scheduled    @map("scheduled")
-  Accumulating @map("accumulating")
-  Completed    @map("completed")
-  Cancelled    @map("cancelled")
-}
-
-enum LinehaulStatus {
-  Scheduled    @map("scheduled")
-  InTransit    @map("in_transit")
-  Completed    @map("completed")
-  Cancelled    @map("cancelled")
-}
-
-enum DeliveryStatus {
-  Scheduled    @map("scheduled")
-  Distributing @map("distributing")
-  Completed    @map("completed")
-  Cancelled    @map("cancelled")
-}
-
-enum FleetTransportType {
-  Manifest     @map("manifest")
-  Linehaul     @map("linehaul")
-  Delivery     @map("delivery")
 }
 
 enum PipelineStatus {
@@ -192,6 +193,7 @@ model Sector {
   barangays              Barangay[]
   deliveries             Delivery[]
   manifests              Manifest[]
+  container              Container?
   originParcels          Parcel[]            @relation("OriginSector")
   currentparcels         Parcel[]            @relation("CurrentSector")
   destinationParcels     Parcel[]            @relation("DestinationSector")
@@ -353,6 +355,45 @@ model FleetTransport {
   @@map("fleet_transports")
 }
 
+model Manifest {
+  id                     Int                   @id @default(autoincrement())
+
+  sectorId               Int                   @map("sector_id")
+  sector                 Sector                @relation(fields: [sectorId], references: [id], onDelete: Restrict)
+
+  fleetTransportId       Int                   @unique @map("fleet_transport_id")
+  fleetTransport         FleetTransport        @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
+
+  code                   String                @unique // e.g., "MNF-20261005-001"
+  status                 ManifestStatus        @default(Scheduled)
+
+  totalWeight            Int                  @default(0) @map("total_weight")
+  totalCbm               Float                @default(0.00) @map("total_cbm")
+  totalParcels           Int                  @default(0) @map("total_parcels")
+
+  createdAt              DateTime              @default(now()) @map("created_at")
+  updatedAt              DateTime              @updatedAt @map("updated_at")
+
+  parcels                Parcel[]
+  logs                   ManifestLog[]
+
+  @@map("manifests")
+}
+
+model ManifestLog {
+  id                     Int                   @id @default(autoincrement())
+
+  manifestId             Int                   @map("manifest_id")
+  manifest               Manifest              @relation(fields: [manifestId], references: [id], onDelete: Restrict)
+
+  status                 ManifestStatus        @default(Scheduled)
+  description            String
+
+  recordedAt             DateTime              @default(now()) @map("recorded_at")
+
+  @@map("manifest_logs")
+}
+
 model Linehaul {
   id                     Int                   @id @default(autoincrement())
 
@@ -370,8 +411,23 @@ model Linehaul {
   updatedAt              DateTime              @updatedAt @map("updated_at")
 
   parcels                Parcel[]
+  logs                   LinehaulLog[]
 
   @@map("linehauls")
+}
+
+model LinehaulLog {
+  id                     Int                  @id @default(autoincrement())
+
+  linehaulId             Int                  @map("linehaul_id")
+  linehaul               Linehaul             @relation(fields: [linehaulId], references: [id], onDelete: Restrict)
+
+  status                 LinehaulStatus       @default(Scheduled)
+  description            String
+
+  recordedAt             DateTime             @default(now()) @map("recorded_at")
+
+  @@map("linehaul_logs")
 }
 
 model SortingBatch {
@@ -445,8 +501,11 @@ model Container {
   currentFacilityId      Int                  @map("current_facility_id")
   currentFacility        Facility             @relation("CurrentContainer", fields: [currentFacilityId], references: [id], onDelete: Restrict)
 
-  nextFacilityId         Int                  @map("next_facility_id")
-  nextFacility           Facility             @relation("NextContainer", fields: [nextFacilityId], references: [id], onDelete: Restrict)
+  nextFacilityId         Int?                 @map("next_facility_id")
+  nextFacility           Facility?            @relation("NextContainer", fields: [nextFacilityId], references: [id], onDelete: Restrict)
+
+  targetSectorId         Int?                 @unique @map("target_sector_id")
+  targetSector           Sector?              @relation(fields: [targetSectorId], references: [id], onDelete: Restrict)
 
   createdAt              DateTime             @default(now()) @map("created_at")
   updatedAt              DateTime             @updatedAt @map("updated_at")
@@ -472,8 +531,8 @@ model ContainerBarcode {
 
   status                 ContainerStatus      @default(Open)
 
-  totalWeight            Int                  @default(0) @map("total_weight")
-  totalCbm               Float                @default(0.00) @map("total_cbm")
+  totalWeightGrams       Int                  @default(0) @map("total_weight_grams")
+  totalVolumeCbm         Float                @default(0.00) @map("total_volume_cbm")
   totalParcels           Int                  @default(0) @map("total_parcels")
 
   createdAt              DateTime             @default(now()) @map("created_at")
@@ -505,15 +564,16 @@ model Delivery {
   sectorId               Int                  @map("sector_id")
   sector                 Sector               @relation(fields: [sectorId], references: [id], onDelete: Restrict)
 
-  fleetTransportId       Int                  @unique @map("fleet_transport_id")
-  fleetTransport         FleetTransport       @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
+  fleetTransportId       Int?                 @unique @map("fleet_transport_id")
+  fleetTransport         FleetTransport?      @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
 
   code                   String               @unique
   status                 DeliveryStatus       @default(Scheduled)
 
-  // Live aggregated counters to quickly validate against VehicleProfile gates
-  currentWeightGrams     Int                  @default(0)
-  currentVolumeCbm       Float                @default(0.0)
+  totalWeightGrams       Int                  @default(0) @map("total_weight_grams")
+  totalVolumeCbm         Float                @default(0.00) @map("total_volume_cbm")
+  totalDeclaredValue     Decimal              @db.Decimal(10, 2) @map("total_declared_value")
+  totalParcels           Int                  @default(0) @map("total_parcels")
 
   createdAt              DateTime             @default(now()) @map("created_at")
   updatedAt              DateTime             @updatedAt @map("updated_at")
@@ -531,10 +591,9 @@ model DeliveryLog {
   delivery               Delivery             @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
 
   status                 DeliveryStatus       @default(Scheduled)
+  description            String
 
   recordedAt             DateTime             @default(now()) @map("recorded_at")
-
-  createdAt              DateTime             @default(now()) @map("created_at")
 
   @@map("delivery_logs")
 }
@@ -881,47 +940,6 @@ model PhysicalVehicleLog {
   loggedAt               DateTime              @default(now()) @map("logged_at")
 
   @@map("physical_vehicle_logs")
-}
-
-model Manifest {
-  id                     Int                   @id @default(autoincrement())
-
-  sectorId               Int                   @map("sector_id")
-  sector                 Sector                @relation(fields: [sectorId], references: [id], onDelete: Restrict)
-
-  fleetTransportId       Int                   @unique @map("fleet_transport_id")
-  fleetTransport         FleetTransport        @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)
-
-  code                   String                @unique // e.g., "MNF-20261005-001"
-  status                 ManifestStatus        @default(Scheduled)
-
-  totalWeight            Int                  @default(0) @map("total_weight")
-  totalCbm               Float                @default(0.00) @map("total_cbm")
-  totalParcels           Int                  @default(0) @map("total_parcels")
-
-  createdAt              DateTime              @default(now()) @map("created_at")
-  updatedAt              DateTime              @updatedAt @map("updated_at")
-
-  parcels                Parcel[]
-  logs                   ManifestLog[]
-
-  @@map("manifests")
-}
-
-model ManifestLog {
-  id                     Int                   @id @default(autoincrement())
-
-  manifestId             Int                   @map("manifest_id")
-  manifest               Manifest              @relation(fields: [manifestId], references: [id], onDelete: Restrict)
-
-  status                 ManifestStatus        @default(Scheduled)
-  description            String
-
-  recordedAt             DateTime              @default(now()) @map("recorded_at")
-
-  createdAt              DateTime              @default(now()) @map("created_at")
-
-  @@map("manifest_logs")
 }
 
 model VehicleLocationLog {

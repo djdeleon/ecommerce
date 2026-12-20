@@ -33,6 +33,7 @@ import {
 } from '#factory/infrastructure.factory.js'
 import { createContainerBarcode } from '#factory/containers.factory.js'
 import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
+import { generateDeliveryCode } from '#modules/deliveries/service.js'
 
 describe('Parcel Domain', () => {
   let app: FastifyInstance
@@ -129,12 +130,21 @@ describe('Parcel Domain', () => {
       })
 
       const body = response.json()
+      console.log({ body })
 
       expect(response.statusCode).toBe(201)
       expect(body.message).toBe('Parcel created successfully.')
       expect(body.data).toMatchObject({
         storeId: store.id,
         customerId: null,
+        /**
+         * This needs an endpoint or I think we have to do Webhook
+         * - because the trigger is on the side of Ecommerce because the system might have to do update and side effects
+         * - - then do the webhook
+         * - - - webhook is when you make a server api call then wait for its response. this response might take a while. and this response
+         * - - - - needs a hook as bridge to know where to show up.
+         * - if the customer simply changes a status why not make a clientAuth? middleware
+         */
         handoffType: HandoffType.Undecided,
         status: ParcelStatus.Booked,
         originSectorId: selectedMarikinaSector.id,
@@ -1045,6 +1055,159 @@ describe('Parcel Domain', () => {
         expect(dbParcel.status).toBe(ParcelStatus.Bagged)
         expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.Bagged)
       })
+    })
+
+    describe('State Transition: Bagged (Staff Trigger)', () => {
+      test.only('PATCH /api/v1/parcels/:trackingNumber/delivery/:deliveryId: successfully assigns a parcel to a delivery and transitions to Bagged', async () => {
+        const delivery = await app.prisma.delivery.create({
+          data: {
+            sectorId: selectedMarikinaSector.id,
+            code: await generateDeliveryCode(app)
+          }
+        })
+
+        const parcel = await createParcel(app, {
+          status: ParcelStatus.Offloaded,
+          originSectorId: selectedMarikinaSector.id,
+          destinationSectorId: selectedManilaSector.id,
+          originFacilityId: marikina.id,
+          destinationFacilityId: manila.id,
+          currentFacilityId: marikina.id,
+          weightGrams: 1000,
+          lengthCm: 10,
+          widthCm: 10,
+          heightCm: 10
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: parcels.delivery({
+            trackingNumber: parcel.trackingNumber,
+            deliveryId: delivery.id
+          }),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(200)
+        expect(body.message).toBe('Parcel assigned to delivery successfully.')
+        expect(body.data.status).toBe(ParcelStatus.Bagged)
+        expect(body.data.containerBarcodeId).toBe(delivery.id)
+
+        // Verify container totals were atomically incremented
+        const dbContainer = await app.prisma.delivery.findUniqueOrThrow({
+          where: { id: delivery.id }
+        })
+        expect(dbContainer.totalParcels).toBe(1)
+        expect(dbContainer.totalWeightGrams).toBe(parcel.weightGrams)
+        expect(dbContainer.totalVolumeCbm).toBe(parcel.calculatedCbm)
+
+        // Verify parcel log was written
+        const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+          where: { id: parcel.id },
+          include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+        })
+        expect(dbParcel.status).toBe(ParcelStatus.Bagged)
+        expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.Bagged)
+      })
+    })
+  })
+
+  describe('Client Handoff Update', () => {
+    test('PATCH /api/v1/client/parcels/:trackingNumber/handoff-type: successfully updates parcel handoff type from Undecided', async () => {
+      const client = await createClient(app, { name: 'Handoff Vendor' })
+      const plainTextSecret = decryptSecret(client.apiSecret)
+
+      const parcel = await createParcel(app, {
+        clientId: client.id,
+        handoffType: HandoffType.Undecided,
+        status: ParcelStatus.Booked,
+        originSectorId: selectedMarikinaSector.id,
+        destinationSectorId: selectedManilaSector.id,
+        originFacilityId: marikina.id,
+        destinationFacilityId: manila.id
+      })
+
+      const payload = {
+        handoffType: 'CourierPickup'
+      }
+
+      const rawBodyString = JSON.stringify(payload)
+      const signature = crypto
+        .createHash('md5')
+        .update(rawBodyString + plainTextSecret, 'utf8')
+        .digest('base64')
+
+      const response = await app.inject({
+        method: 'PATCH',
+        url: clientParcels.handoffType(parcel.trackingNumber),
+        headers: {
+          'x-api-key': client.apiKey,
+          'x-signature': signature
+        },
+        body: payload
+      })
+
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Parcel Handoff Type updated successfully.')
+      expect(body.data.handoffType).toBe(HandoffType.CourierPickup)
+      expect(body.data.status).toBe(ParcelStatus.ReadyForPickup)
+
+      const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+        where: { id: parcel.id },
+        include: { parcelLogs: { orderBy: { createdAt: 'desc' } } }
+      })
+
+      expect(dbParcel.handoffType).toBe(HandoffType.CourierPickup)
+      expect(dbParcel.status).toBe(ParcelStatus.ReadyForPickup)
+      expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.ReadyForPickup)
+    })
+
+    test('PATCH /api/v1/client/parcels/:trackingNumber/handoff-type: blocks updating handoff type if already decided', async () => {
+      const client = await createClient(app, { name: 'Handoff Vendor 2' })
+      const plainTextSecret = decryptSecret(client.apiSecret)
+
+      // Create parcel with handoffType already set to CourierPickup (not Undecided)
+      const parcel = await createParcel(app, {
+        clientId: client.id,
+        handoffType: HandoffType.CourierPickup,
+        status: ParcelStatus.ReadyForPickup,
+        originSectorId: selectedMarikinaSector.id,
+        destinationSectorId: selectedManilaSector.id,
+        originFacilityId: marikina.id,
+        destinationFacilityId: manila.id
+      })
+
+      const payload = {
+        handoffType: 'SenderDropoff'
+      }
+
+      const rawBodyString = JSON.stringify(payload)
+      const signature = crypto
+        .createHash('md5')
+        .update(rawBodyString + plainTextSecret, 'utf8')
+        .digest('base64')
+
+      const response = await app.inject({
+        method: 'PATCH',
+        url: clientParcels.update(parcel.trackingNumber),
+        headers: {
+          'x-api-key': client.apiKey,
+          'x-signature': signature
+        },
+        body: payload
+      })
+
+      expect(response.statusCode).toBeGreaterThanOrEqual(400)
+
+      // Verify the handoff type remained unchanged in the database
+      const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
+        where: { id: parcel.id }
+      })
+      expect(dbParcel.handoffType).toBe(HandoffType.CourierPickup)
     })
   })
 

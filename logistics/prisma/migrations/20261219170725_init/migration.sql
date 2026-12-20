@@ -10,12 +10,6 @@ CREATE TYPE "CourierStatus" AS ENUM ('available', 'busy', 'offline');
 CREATE TYPE "UserRole" AS ENUM ('admin', 'manager', 'clerk', 'courier', 'customer');
 
 -- CreateEnum
-CREATE TYPE "HandoffType" AS ENUM ('undecided', 'courier_pickup', 'sender_dropoff');
-
--- CreateEnum
-CREATE TYPE "parcel_status" AS ENUM ('booked', 'pending_pickup', 'ready_for_pickup', 'picked_up', 'arrived_at_origin_hub', 'dropped_at_origin_hub', 'departed_from_origin_hub', 'arrived_at_hub', 'offloaded', 'sorting', 'bagged', 'in_cargo', 'departed_from_hub', 'arrived_at_destination_hub', 'out_for_delivery', 'delivered', 'failed_delivery', 'rejected');
-
--- CreateEnum
 CREATE TYPE "ShippingServiceType" AS ENUM ('regular', 'express', 'bulky');
 
 -- CreateEnum
@@ -28,10 +22,7 @@ CREATE TYPE "VehicleType" AS ENUM ('van', 'truck', 'motorcycle');
 CREATE TYPE "PhysicalVehicleStatus" AS ENUM ('available', 'in_transit', 'maintenance');
 
 -- CreateEnum
-CREATE TYPE "ContainerStatus" AS ENUM ('open', 'full', 'sealed', 'delivered', 'unbagged');
-
--- CreateEnum
-CREATE TYPE "SortingBatchStatus" AS ENUM ('scheduled', 'active', 'completed', 'cancelled');
+CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'linehaul', 'delivery');
 
 -- CreateEnum
 CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'accumulating', 'completed', 'cancelled');
@@ -43,7 +34,16 @@ CREATE TYPE "LinehaulStatus" AS ENUM ('scheduled', 'in_transit', 'completed', 'c
 CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'distributing', 'completed', 'cancelled');
 
 -- CreateEnum
-CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'linehaul', 'delivery');
+CREATE TYPE "ContainerStatus" AS ENUM ('open', 'full', 'sealed', 'in_cargo', 'delivered', 'unbagged');
+
+-- CreateEnum
+CREATE TYPE "SortingBatchStatus" AS ENUM ('scheduled', 'active', 'completed', 'cancelled');
+
+-- CreateEnum
+CREATE TYPE "HandoffType" AS ENUM ('undecided', 'courier_pickup', 'sender_dropoff');
+
+-- CreateEnum
+CREATE TYPE "parcel_status" AS ENUM ('booked', 'pending_pickup', 'ready_for_pickup', 'picked_up', 'arrived_at_origin_hub', 'dropped_at_origin_hub', 'departed_from_origin_hub', 'arrived_at_hub', 'offloaded', 'sorting', 'bagged', 'in_cargo', 'departed_from_hub', 'arrived_at_destination_hub', 'out_for_delivery', 'delivered', 'failed_delivery', 'rejected');
 
 -- CreateEnum
 CREATE TYPE "PipelineStatus" AS ENUM ('incoming', 'arrived', 'departed');
@@ -181,6 +181,33 @@ CREATE TABLE "fleet_transports" (
 );
 
 -- CreateTable
+CREATE TABLE "manifests" (
+    "id" SERIAL NOT NULL,
+    "sector_id" INTEGER NOT NULL,
+    "fleet_transport_id" INTEGER NOT NULL,
+    "code" TEXT NOT NULL,
+    "status" "ManifestStatus" NOT NULL DEFAULT 'scheduled',
+    "total_weight" INTEGER NOT NULL DEFAULT 0,
+    "total_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.00,
+    "total_parcels" INTEGER NOT NULL DEFAULT 0,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "manifests_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "manifest_logs" (
+    "id" SERIAL NOT NULL,
+    "manifest_id" INTEGER NOT NULL,
+    "status" "ManifestStatus" NOT NULL DEFAULT 'scheduled',
+    "description" TEXT NOT NULL,
+    "recorded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "manifest_logs_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "linehauls" (
     "id" SERIAL NOT NULL,
     "fleet_transport_id" INTEGER NOT NULL,
@@ -193,6 +220,17 @@ CREATE TABLE "linehauls" (
     "updated_at" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "linehauls_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "linehaul_logs" (
+    "id" SERIAL NOT NULL,
+    "linehaul_id" INTEGER NOT NULL,
+    "status" "LinehaulStatus" NOT NULL DEFAULT 'scheduled',
+    "description" TEXT NOT NULL,
+    "recorded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "linehaul_logs_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -244,7 +282,8 @@ CREATE TABLE "containers" (
     "id" SERIAL NOT NULL,
     "profile_id" INTEGER NOT NULL,
     "current_facility_id" INTEGER NOT NULL,
-    "next_facility_id" INTEGER NOT NULL,
+    "next_facility_id" INTEGER,
+    "target_sector_id" INTEGER,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -259,8 +298,8 @@ CREATE TABLE "container_barcodes" (
     "sorting_batch_id" INTEGER,
     "fleet_transport_id" INTEGER,
     "status" "ContainerStatus" NOT NULL DEFAULT 'open',
-    "total_weight" INTEGER NOT NULL DEFAULT 0,
-    "total_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.00,
+    "total_weight_grams" INTEGER NOT NULL DEFAULT 0,
+    "total_volume_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.00,
     "total_parcels" INTEGER NOT NULL DEFAULT 0,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
@@ -283,11 +322,13 @@ CREATE TABLE "container_barcode_logs" (
 CREATE TABLE "deliveries" (
     "id" SERIAL NOT NULL,
     "sector_id" INTEGER NOT NULL,
-    "fleet_transport_id" INTEGER NOT NULL,
+    "fleet_transport_id" INTEGER,
     "code" TEXT NOT NULL,
     "status" "DeliveryStatus" NOT NULL DEFAULT 'scheduled',
-    "currentWeightGrams" INTEGER NOT NULL DEFAULT 0,
-    "currentVolumeCbm" DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    "total_weight_grams" INTEGER NOT NULL DEFAULT 0,
+    "total_volume_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.00,
+    "total_declared_value" DECIMAL(10,2) NOT NULL,
+    "total_parcels" INTEGER NOT NULL DEFAULT 0,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -299,8 +340,8 @@ CREATE TABLE "delivery_logs" (
     "id" SERIAL NOT NULL,
     "delivery_id" INTEGER NOT NULL,
     "status" "DeliveryStatus" NOT NULL DEFAULT 'scheduled',
+    "description" TEXT NOT NULL,
     "recorded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "delivery_logs_pkey" PRIMARY KEY ("id")
 );
@@ -529,34 +570,6 @@ CREATE TABLE "physical_vehicle_logs" (
 );
 
 -- CreateTable
-CREATE TABLE "manifests" (
-    "id" SERIAL NOT NULL,
-    "sector_id" INTEGER NOT NULL,
-    "fleet_transport_id" INTEGER NOT NULL,
-    "code" TEXT NOT NULL,
-    "status" "ManifestStatus" NOT NULL DEFAULT 'scheduled',
-    "total_weight" INTEGER NOT NULL DEFAULT 0,
-    "total_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.00,
-    "total_parcels" INTEGER NOT NULL DEFAULT 0,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updated_at" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "manifests_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "manifest_logs" (
-    "id" SERIAL NOT NULL,
-    "manifest_id" INTEGER NOT NULL,
-    "status" "ManifestStatus" NOT NULL DEFAULT 'scheduled',
-    "description" TEXT NOT NULL,
-    "recorded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "manifest_logs_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
 CREATE TABLE "vehicle_location_logs" (
     "id" SERIAL NOT NULL,
     "physical_vehicle_id" INTEGER NOT NULL,
@@ -579,10 +592,19 @@ CREATE UNIQUE INDEX "facility_schedules_facility_id_key" ON "facility_schedules"
 CREATE UNIQUE INDEX "transit_matrices_origin_facility_id_destination_facility_id_key" ON "transit_matrices"("origin_facility_id", "destination_facility_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "manifests_fleet_transport_id_key" ON "manifests"("fleet_transport_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "manifests_code_key" ON "manifests"("code");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "linehauls_fleet_transport_id_key" ON "linehauls"("fleet_transport_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "linehauls_code_key" ON "linehauls"("code");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "containers_target_sector_id_key" ON "containers"("target_sector_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "containers_profile_id_current_facility_id_next_facility_id_key" ON "containers"("profile_id", "current_facility_id", "next_facility_id");
@@ -635,12 +657,6 @@ CREATE UNIQUE INDEX "parcel_facility_pipelines_parcel_id_facility_id_status_key"
 -- CreateIndex
 CREATE UNIQUE INDEX "physical_vehicles_plate_number_key" ON "physical_vehicles"("plate_number");
 
--- CreateIndex
-CREATE UNIQUE INDEX "manifests_fleet_transport_id_key" ON "manifests"("fleet_transport_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "manifests_code_key" ON "manifests"("code");
-
 -- AddForeignKey
 ALTER TABLE "provinces" ADD CONSTRAINT "provinces_region_id_fkey" FOREIGN KEY ("region_id") REFERENCES "regions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
@@ -687,7 +703,19 @@ ALTER TABLE "fleet_transports" ADD CONSTRAINT "fleet_transports_vehicle_id_fkey"
 ALTER TABLE "fleet_transports" ADD CONSTRAINT "fleet_transports_network_leg_id_fkey" FOREIGN KEY ("network_leg_id") REFERENCES "network_legs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "manifests" ADD CONSTRAINT "manifests_sector_id_fkey" FOREIGN KEY ("sector_id") REFERENCES "sectors"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "manifests" ADD CONSTRAINT "manifests_fleet_transport_id_fkey" FOREIGN KEY ("fleet_transport_id") REFERENCES "fleet_transports"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "manifest_logs" ADD CONSTRAINT "manifest_logs_manifest_id_fkey" FOREIGN KEY ("manifest_id") REFERENCES "manifests"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "linehauls" ADD CONSTRAINT "linehauls_fleet_transport_id_fkey" FOREIGN KEY ("fleet_transport_id") REFERENCES "fleet_transports"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "linehaul_logs" ADD CONSTRAINT "linehaul_logs_linehaul_id_fkey" FOREIGN KEY ("linehaul_id") REFERENCES "linehauls"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "sorting_batches" ADD CONSTRAINT "sorting_batches_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -703,6 +731,9 @@ ALTER TABLE "containers" ADD CONSTRAINT "containers_current_facility_id_fkey" FO
 
 -- AddForeignKey
 ALTER TABLE "containers" ADD CONSTRAINT "containers_next_facility_id_fkey" FOREIGN KEY ("next_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "containers" ADD CONSTRAINT "containers_target_sector_id_fkey" FOREIGN KEY ("target_sector_id") REFERENCES "sectors"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "container_barcodes" ADD CONSTRAINT "container_barcodes_container_id_fkey" FOREIGN KEY ("container_id") REFERENCES "containers"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -823,15 +854,6 @@ ALTER TABLE "physical_vehicles" ADD CONSTRAINT "physical_vehicles_assigned_facil
 
 -- AddForeignKey
 ALTER TABLE "physical_vehicle_logs" ADD CONSTRAINT "physical_vehicle_logs_physical_vehicle_id_fkey" FOREIGN KEY ("physical_vehicle_id") REFERENCES "physical_vehicles"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "manifests" ADD CONSTRAINT "manifests_sector_id_fkey" FOREIGN KEY ("sector_id") REFERENCES "sectors"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "manifests" ADD CONSTRAINT "manifests_fleet_transport_id_fkey" FOREIGN KEY ("fleet_transport_id") REFERENCES "fleet_transports"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "manifest_logs" ADD CONSTRAINT "manifest_logs_manifest_id_fkey" FOREIGN KEY ("manifest_id") REFERENCES "manifests"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "vehicle_location_logs" ADD CONSTRAINT "vehicle_location_logs_physical_vehicle_id_fkey" FOREIGN KEY ("physical_vehicle_id") REFERENCES "physical_vehicles"("id") ON DELETE CASCADE ON UPDATE CASCADE;

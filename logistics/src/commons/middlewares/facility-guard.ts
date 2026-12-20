@@ -4,7 +4,7 @@ export async function facilityGuard(
   request: FastifyRequest,
   reply: FastifyReply
 ) {
-  const manager = (request as any).user
+  const manager = request.user
   const facilityId = manager?.assignedFacilityId
 
   if (!facilityId) {

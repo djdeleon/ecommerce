@@ -1,15 +1,26 @@
 import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
 import { DispatchContext } from './dispatch.strategy.js'
-import { ParcelStatus, PipelineStatus } from '@prisma/client'
+import { LinehaulStatus, ParcelStatus, PipelineStatus } from '@prisma/client'
 
-export async function handleLineHaulDispatch({
+export async function handleLinehaulDispatch({
   tx,
   fleetTransport
 }: DispatchContext): Promise<void> {
   const parcelsInContainers = fleetTransport.barcodes.flatMap(
     (mb) => mb.parcels
   )
+  console.log({ fleetTransport })
+  if (!fleetTransport.linehaul) {
+    throw new Error(`FleetTransport ${fleetTransport.id} has no linehaul`)
+  }
+
+  const linehaulId = fleetTransport.linehaul.id
   const parcelIds = Array.from(new Set(parcelsInContainers.map((p) => p.id)))
+
+  await tx.linehaul.update({
+    where: { id: linehaulId },
+    data: { status: LinehaulStatus.InTransit }
+  })
 
   if (parcelIds.length) {
     await Promise.all(
@@ -36,17 +47,27 @@ export async function handleLineHaulDispatch({
             })
           }
         })
+
+        await tx.parcelFacilityPipeline.create({
+          data: {
+            parcelId: parcel.id,
+            facilityId: fleetTransport.facilityId,
+            status: PipelineStatus.Departed,
+            arrivedAt: new Date()
+          }
+        })
+
+        if (fleetTransport.networkLeg) {
+          await tx.parcelFacilityPipeline.create({
+            data: {
+              parcelId: parcel.id,
+              facilityId: fleetTransport.networkLeg.destinationFacilityId,
+              status: PipelineStatus.Incoming,
+              arrivedAt: new Date()
+            }
+          })
+        }
       })
     )
-
-    await tx.parcelFacilityPipeline.createMany({
-      data: parcelIds.map((parcelId) => ({
-        parcelId,
-        facilityId: fleetTransport.facilityId,
-        status: PipelineStatus.Departed,
-        arrivedAt: new Date()
-      })),
-      skipDuplicates: true
-    })
   }
 }

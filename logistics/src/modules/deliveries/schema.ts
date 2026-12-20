@@ -21,8 +21,8 @@ export const DeliverySchema = Type.Object({
   fleetTransportId: PositiveIntId,
   code: Type.String({ minLength: 1, maxLength: 50 }),
   status: DeliveryStatusSchema,
-  currentWeightGrams: Type.Integer({ minimum: 0 }),
-  currentVolumeCbm: Type.Number({ minimum: 0 }),
+  totalWeightGrams: Type.Integer({ minimum: 0 }),
+  totalVolumeCbm: Type.Number({ minimum: 0 }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' })
 })
@@ -35,10 +35,7 @@ export const StoreDeliveryBodySchema = Type.Object({
   sectorId: PositiveIntId,
   courierId: Type.Optional(Type.Integer({ minimum: 0 })),
   vehicleId: PositiveIntId,
-  scheduledTime: Type.String({ format: 'date-time' }),
-  parcelIds: Type.Array(PositiveIntId, { minItems: 1 }),
-  currentWeightGrams: Type.Integer({ minimum: 0 }),
-  currentVolumeCbm: Type.Number({ minimum: 0 })
+  scheduledTime: Type.String({ format: 'date-time' })
 })
 export const StoreDeliverySchema = {
   body: StoreDeliveryBodySchema
@@ -60,8 +57,8 @@ export const UpdateDeliveryBodySchema = Type.Partial(
   Type.Object({
     sectorId: PositiveIntId,
     status: DeliveryStatusSchema,
-    currentWeightGrams: Type.Integer({ minimum: 0 }),
-    currentVolumeCbm: Type.Number({ minimum: 0 })
+    totalWeightGrams: Type.Integer({ minimum: 0 }),
+    totalVolumeCbm: Type.Number({ minimum: 0 })
   }),
   {
     minProperties: 1 // Reject empty `{}` payloads on update
@@ -110,6 +107,15 @@ export const CancelDeliverySchema = {
   body: CancelDeliveryBodySchema
 }
 
+// --- Allocate ---
+export const AllocateDeliveryBodySchema = Type.Object({
+  sectorId: PositiveIntId,
+  vehicleId: PositiveIntId
+})
+export const AllocateDeliverySchema = {
+  body: AllocateDeliveryBodySchema
+}
+
 // ============================================================================
 // Inferred Static Types
 // ============================================================================
@@ -126,3 +132,4 @@ export type DistributeDeliveryParams = Static<
 export type CompleteDeliveryParams = Static<typeof CompleteDeliveryParamsSchema>
 export type CancelDeliveryParams = Static<typeof CancelDeliveryParamsSchema>
 export type CancelDeliveryBody = Static<typeof CancelDeliveryBodySchema>
+export type AllocateDeliveryBody = Static<typeof AllocateDeliveryBodySchema>

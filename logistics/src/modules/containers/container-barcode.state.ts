@@ -9,7 +9,8 @@ const CONTAINER_BARCODE_TRANSITION_MATRIX: Record<
 > = {
   [ContainerStatus.Open]: [ContainerStatus.Full, ContainerStatus.Sealed],
   [ContainerStatus.Full]: [ContainerStatus.Sealed, ContainerStatus.Open],
-  [ContainerStatus.Sealed]: [ContainerStatus.Delivered, ContainerStatus.Open], // Allow re-opening if sealed by mistake
+  [ContainerStatus.Sealed]: [ContainerStatus.InCargo, ContainerStatus.Open], // Allow re-opening if sealed by mistake
+  [ContainerStatus.InCargo]: [ContainerStatus.Delivered],
   [ContainerStatus.Delivered]: [ContainerStatus.Unbagged],
   [ContainerStatus.Unbagged]: []
 }
@@ -45,6 +46,7 @@ type ContainerBarcodeEventPayload =
   | { status: 'Open'; facilityName?: string }
   | { status: 'Full'; totalParcels?: number; totalWeight?: number }
   | { status: 'Sealed'; barcodeCode?: string; sealedAt?: Date }
+  | { status: 'InCargo'; transportCode?: string; vehiclePlate?: string }
   | { status: 'Delivered'; facilityName?: string }
   | { status: 'Unbagged'; facilityName?: string }
 
@@ -60,6 +62,9 @@ export function generateContainerBarcodeEventDescription(
 
     case ContainerStatus.Sealed:
       return `Container barcode ${payload.barcodeCode ?? ''} has been securely sealed and is ready for transit.`
+
+    case ContainerStatus.InCargo:
+      return `Container barcode has been loaded into cargo transport${payload.transportCode ? ` (${payload.transportCode})` : ''}${payload.vehiclePlate ? ` using vehicle ${payload.vehiclePlate}` : ''}.`
 
     case ContainerStatus.Delivered:
       return `Container barcode has arrived and been received successfully at destination facility${payload.facilityName ? ` (${payload.facilityName})` : ''}.`

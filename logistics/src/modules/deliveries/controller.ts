@@ -1,7 +1,9 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import {
+  allocateDelivery,
   cancelDelivery,
   completeDelivery,
+  createDelivery,
   deleteDelivery,
   distributeDelivery,
   indexDeliveries,
@@ -10,6 +12,7 @@ import {
   updateDelivery
 } from './service.js'
 import {
+  AllocateDeliveryBody,
   CancelDeliveryBody,
   CancelDeliveryParams,
   CompleteDeliveryParams,
@@ -28,6 +31,16 @@ export async function indexDeliveryHandler(
   return reply.code(200).send({
     message: 'Deliveries retrieved successfully.',
     data: await indexDeliveries(request.server, request.user.assignedFacilityId)
+  })
+}
+
+export async function createDeliveryHandler(
+  request: FastifyRequest,
+  reply: FastifyReply
+) {
+  return reply.code(200).send({
+    message: 'Delivery options retrieved successfully.',
+    data: await createDelivery(request.server, request.user.assignedFacilityId)
   })
 }
 
@@ -125,5 +138,19 @@ export async function cancelDeliveryHandler(
   return reply.code(200).send({
     message: 'Delivery cancelled successfully.',
     data
+  })
+}
+
+export async function allocateDeliveryHandler(
+  request: FastifyRequest<{ Body: AllocateDeliveryBody }>,
+  reply: FastifyReply
+) {
+  return reply.code(201).send({
+    message: 'Delivery allocated successfully.',
+    data: await allocateDelivery(
+      request.server,
+      request.user.assignedFacilityId,
+      request.body
+    )
   })
 }

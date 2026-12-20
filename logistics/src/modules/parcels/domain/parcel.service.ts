@@ -765,7 +765,7 @@ export async function outForDeliveryParcel(
   })
 }
 
-export async function deliveredParcel(
+export async function deliverParcel(
   fastify: FastifyInstance,
   trackingNumber: string
 ) {
@@ -946,5 +946,108 @@ export async function bagParcel(
     })
 
     return updatedParcel
+  })
+}
+
+export async function deliveryParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string,
+  deliveryId: number
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber },
+    include: {
+      currentFacility: true
+    }
+  })
+
+  assertParcelTransition(
+    parcel.status,
+    ParcelStatus.Bagged,
+    parcel.trackingNumber
+  )
+
+  const facilityName = parcel.currentFacility?.name ?? 'FSTFY Facility Hub'
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updatedParcel = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Bagged,
+        deliveryId
+      }
+    })
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        facilityId: parcel.currentFacilityId,
+        status: ParcelStatus.Bagged,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Bagged,
+          bagCode: deliveryId.toString(),
+          hubName: facilityName
+        })
+      }
+    })
+
+    await tx.delivery.update({
+      where: { id: deliveryId },
+      data: {
+        totalWeightGrams: {
+          increment: updatedParcel.weightGrams
+        },
+        totalVolumeCbm: {
+          increment: updatedParcel.calculatedCbm
+        },
+        totalParcels: {
+          increment: 1
+        }
+      }
+    })
+
+    return updatedParcel
+  })
+}
+
+export async function handoffTypeClientParcel(
+  fastify: FastifyInstance,
+  trackingNumber: string,
+  handoffType: HandoffType
+) {
+  const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { trackingNumber }
+  })
+
+  if (parcel.handoffType !== HandoffType.Undecided) {
+    throw new Error('HandoffTypeAlreadyDecided')
+  }
+
+  const newStatus =
+    handoffType === HandoffType.SenderDropoff
+      ? ParcelStatus.ArrivedAtOriginHub
+      : ParcelStatus.ReadyForPickup
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const updated = await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        handoffType,
+        status: newStatus,
+        ...(handoffType === HandoffType.SenderDropoff && {
+          currentFacilityId: parcel.originFacilityId,
+          currentSectorId: parcel.originSectorId
+        })
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        status: newStatus,
+        description: `Handoff type resolved to ${handoffType} by client.`
+      }
+    })
+
+    return updated
   })
 }

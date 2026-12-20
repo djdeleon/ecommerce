@@ -3,6 +3,7 @@ import {
   deleteContainerBarcodeHandler,
   deliverContainerBarcodeHandler,
   fullContainerBarcodeHandler,
+  inCargoContainerBarcodeHandler,
   indexContainerBarcodeHandler,
   labelContainerBarcodeHandler,
   sealContainerBarcodeHandler,
@@ -17,6 +18,7 @@ import {
   DeleteContainerBarcodeSchema,
   DeliverContainerBarcodeSchema,
   FullContainerBarcodeSchema,
+  InCargoContainerBarcodeSchema,
   LabelContainerBarcodeSchema,
   SealContainerBarcodeSchema,
   ShowContainerBarcodeSchema,
@@ -84,6 +86,15 @@ const containerBarcodeRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
       schema: SealContainerBarcodeSchema
     },
     sealContainerBarcodeHandler
+  )
+
+  fastify.patch(
+    containerBarcodes.inCargo.url,
+    {
+      preHandler: [userAuth],
+      schema: InCargoContainerBarcodeSchema
+    },
+    inCargoContainerBarcodeHandler
   )
 
   fastify.patch(

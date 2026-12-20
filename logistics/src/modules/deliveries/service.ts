@@ -1,20 +1,32 @@
 import { FastifyInstance } from 'fastify'
 import {
+  ContainerStatus,
   CourierStatus,
   DeliveryStatus,
+  FleetTransport,
   FleetTransportType,
   ParcelStatus,
   PhysicalVehicleStatus,
+  UserRole,
   VehicleType
 } from '@prisma/client'
 import {
+  AllocateDeliveryBody,
   CancelDeliveryBody,
   StoreDeliveryBody,
   UpdateDeliveryBody
 } from './schema.js'
 import { storeFleetTransport } from '#modules/fleet-transports/service.js'
-import { assertDeliveryTransition } from './state-machine.js'
+import {
+  assertDeliveryTransition,
+  generateDeliveryEventDescription
+} from './state-machine.js'
 import { queueAllocatorDelivery } from './utils/queue-allocator.js'
+import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
+import {
+  calculateOsrmRoundtripRoute,
+  CoordinatePoint
+} from '#modules/routing/service.js'
 
 export async function generateDeliveryCode(
   fastify: FastifyInstance
@@ -164,81 +176,131 @@ async function getParcelsBySector(
   }))
 }
 
+export interface FacilitySectorParcelResult {
+  facility: {
+    id: number
+    name: string
+    code: string
+    address: string
+    type: string
+    parentId: number | null
+    location: object
+  }
+  sectors: Array<{
+    sectorId: number
+    sectorCode: string
+    parcels: Array<{
+      id: number
+      trackingNumber: string
+      status: string
+      location: object
+    }>
+  }>
+}
+
+export async function getFacilityWithSectorsAndParcels(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  const [result] = await fastify.prisma.$queryRaw<
+    Array<FacilitySectorParcelResult>
+  >`
+    SELECT 
+      json_build_object(
+        'id', f.id,
+        'name', f.name,
+        'code', f.code,
+        'address', f.address,
+        'type', f.type,
+        'parentId', f.parent_id,
+        'location', ST_AsGeoJSON(f.location)::json
+      ) AS facility,
+      COALESCE(
+        json_agg(
+          json_build_object(
+            'sectorId', s.id,
+            'sectorCode', s.code,
+            'parcels', COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', p.id,
+                    'trackingNumber', p.tracking_number,
+                    'status', CASE p.status::text
+                      WHEN 'offloaded' THEN 'Offloaded'
+                      ELSE p.status::text
+                    END,
+                    'location', ST_AsGeoJSON(p.recipient_location)::json
+                  )
+                )
+                FROM parcels p
+                WHERE p.current_sector_id = s.id 
+                  AND p.destination_sector_id = s.id
+                  AND p.current_facility_id = f.id
+                  AND p.destination_facility_id = f.id
+                  AND p.status = 'offloaded'::parcel_status
+              ),
+              '[]'
+            )
+          )
+        ) FILTER (WHERE s.id IS NOT NULL),
+        '[]'
+      ) AS sectors
+    FROM facilities f
+    LEFT JOIN sectors s ON s.facility_id = f.id
+    WHERE f.id = ${facilityId}
+    GROUP BY f.id, f.name, f.code, f.address, f.type, f.parent_id, f.location
+  `
+
+  return result || null
+}
+
 export async function indexDeliveries(
   fastify: FastifyInstance,
   facilityId: number
 ) {
-  const facilityRaw = await getFacilityWithGeo(fastify, facilityId)
+  const facility = await getFacilityWithSectorsAndParcels(fastify, facilityId)
 
-  const sectorsRaw = await getFacilitySectorsWithGeo(fastify, facilityId)
-
-  const facility = { ...facilityRaw, sectors: sectorsRaw }
-  const sectorIds = sectorsRaw.map((s) => s.id)
-
-  if (sectorIds.length === 0) {
-    return {
-      facility,
-      availableVehicles: [],
-      queue: [],
-      pendingParcels: []
-    }
+  if (!facility) {
+    throw new Error(`Facility with ID ${facilityId} not found.`)
   }
 
-  // Fetch available physical vehicles sorted by capacity (smallest first or largest first based on strategy)
-  const physicalVehicles = await getAvailablePhysicalVehicles(
-    fastify,
-    facilityId
-  )
+  const sectorIds = facility.sectors.map((s) => s.sectorId)
 
-  // Sort vehicles by capacity ascending so smaller vehicles (e.g. Motorcycles) are utilized first
-  physicalVehicles.sort(
-    (a, b) =>
-      a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
-  )
-
-  const eligibleParcelsRaw: any[] = await fastify.prisma.$queryRaw`
-    SELECT 
-      p.id,
-      p.tracking_number AS "trackingNumber",
-      p.destination_sector_id AS "destinationSectorId",
-      p.weight_grams AS "weightGrams",
-      p.calculated_cbm AS "calculatedCbm",
-      p.declared_value AS "declaredValue",
-      p.status,
-      p.created_at AS "createdAt",
-      p.recipient_name AS "customerName",
-      ST_AsGeoJSON(p.recipient_location)::json AS "location"
-    FROM parcels p
-    WHERE p.status = 'in_cargo'::parcel_status
-      AND p.current_facility_id = ${facilityId}
-      AND p.destination_facility_id = ${facilityId}
-      AND p.manifest_id IS NOT NULL
-      AND p.delivery_id IS NULL
-      AND p.destination_sector_id = ANY(${sectorIds})
-    ORDER BY p.destination_sector_id ASC, p.created_at ASC
-  `
-
-  // Group parcels by destination sector
-  const parcelsBySector: Record<number, any[]> = {}
-  eligibleParcelsRaw.forEach((p) => {
-    if (!parcelsBySector[p.destinationSectorId]) {
-      parcelsBySector[p.destinationSectorId] = []
-    }
-    parcelsBySector[p.destinationSectorId].push(p)
+  const deliveries = await fastify.prisma.delivery.findMany({
+    where: { sectorId: { in: sectorIds } }
   })
-
-  const queue = queueAllocatorDelivery(parcelsBySector, physicalVehicles)
-
-  const pendingParcels = eligibleParcelsRaw.map((p) => ({
-    ...p,
-    location: p.location?.coordinates || null
-  }))
 
   return {
     facility,
-    availableVehicles: physicalVehicles,
-    queue,
-    pendingParcels
+    deliveries
+  }
+}
+
+export async function createDelivery(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  const facility = await fastify.prisma.facility.findUniqueOrThrow({
+    where: { id: facilityId },
+    include: {
+      sectors: true,
+      vehicles: {
+        where: {
+          status: PhysicalVehicleStatus.Available,
+          vehicleProfile: { type: VehicleType.Motorcycle }
+        }
+      },
+      users: {
+        where: { assignedFacilityId: facilityId, role: UserRole.Courier }
+      }
+    }
+  })
+
+  return {
+    sectors: facility.sectors,
+    availableMotorcycles: facility.vehicles,
+    availableCouriers: facility.users
   }
 }
 
@@ -247,15 +309,7 @@ export async function storeDelivery(
   facilityId: number,
   body: StoreDeliveryBody
 ) {
-  const {
-    sectorId,
-    courierId,
-    vehicleId,
-    scheduledTime,
-    parcelIds,
-    currentWeightGrams,
-    currentVolumeCbm
-  } = body
+  const { sectorId, courierId, vehicleId, scheduledTime } = body
 
   const sanitizedCourierId = !courierId || courierId === 0 ? null : courierId
 
@@ -268,43 +322,149 @@ export async function storeDelivery(
       scheduledFor: FleetTransportType.Delivery
     })
 
-    const code = await generateDeliveryCode(fastify)
+    const sectorParcels = await tx.sector.findUniqueOrThrow({
+      where: { id: sectorId },
+      include: { destinationParcels: true }
+    })
+
+    const motorcycle = await tx.physicalVehicle.findUniqueOrThrow({
+      where: { id: vehicleId },
+      include: { vehicleProfile: true }
+    })
+
+    const {
+      totalWeightGrams,
+      totalVolumeCbm,
+      totalDeclaredValue,
+      totalParcels,
+      allocatedParcels
+    } = queueAllocatorDelivery(sectorParcels.destinationParcels, motorcycle)
+
     const delivery = await tx.delivery.create({
       data: {
         sectorId,
         fleetTransportId: fleetTransport.id,
-        code,
-        currentWeightGrams,
-        currentVolumeCbm
+        code: await generateDeliveryCode(fastify),
+        totalWeightGrams,
+        totalVolumeCbm,
+        totalDeclaredValue,
+        totalParcels
+      },
+      include: { sector: true }
+    })
+    await tx.deliveryLog.create({
+      data: {
+        deliveryId: delivery.id,
+        status: DeliveryStatus.Scheduled,
+        description: generateDeliveryEventDescription({
+          status: DeliveryStatus.Scheduled
+        })
       }
     })
 
-    await tx.deliveryLog.create({
+    const parcelIds = allocatedParcels.map((parcel) => parcel.id)
+    const parcels = await tx.parcel.updateManyAndReturn({
+      where: {
+        id: {
+          in: parcelIds
+        }
+      },
       data: {
         deliveryId: delivery.id
       }
     })
 
-    const updatedParcels = await tx.parcel.updateManyAndReturn({
-      where: { id: { in: parcelIds } },
-      data: { deliveryId: delivery.id }
-    })
+    const facilityCoordinates: any = await tx.$queryRaw`
+      SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat
+      FROM facilities WHERE id = ${facilityId}
+    `.catch(() => [])
+
+    const origin: CoordinatePoint = {
+      lng: Number(facilityCoordinates[0]?.lng) || 121.04,
+      lat: Number(facilityCoordinates[0]?.lat) || 14.5
+    }
+
+    const storeIds = [
+      ...new Set(
+        parcels.map((p) => p.storeId).filter((id): id is number => Boolean(id))
+      )
+    ]
+
+    let stops: CoordinatePoint[] = []
+    if (storeIds.length > 0) {
+      const storesRaw: any = await tx.$queryRaw`
+            SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat
+            FROM stores WHERE id = ANY(${storeIds})
+          `.catch(() => [])
+
+      stops = storesRaw
+        .filter((s: any) => s.lng != null && s.lat != null)
+        .map((s: any) => ({ lng: Number(s.lng), lat: Number(s.lat) }))
+    }
 
     return {
       delivery,
+      parcels,
       fleetTransport,
-      updatedParcels
+      origin,
+      stops
     }
+
+    /**
+     * Why ContainerBarcodes?
+     * Why not simply Parcels that are aggregated to a specific Facility Sector?
+     * - The reason is to have a one state change approach. Changing the state to OutForDelivery
+     * - - Alright, that makes sense. Why many containers? Why not just one?
+     * - - one delivery one container barcode.
+     * - - - This means, we have to adjust the Delivery Queue Allocator
+     * - - - - This time it is clearer, because when the motorcycle hits the max capacity, this is set as one Queue Entry for a Sector
+     * - - - - - We don't have to consider creating the Container Barcode yet, we can do this in the delivery STORE endpoint.
+     * - - - - - But what about the Container?
+     *           - I think the Container doesn't need to have relationship to the system Queue Allocator.
+     *            - Yeah and we can simply allow manager to manually select parcels in a Sector
+     *           - THE CONTAINER BIN IS JUST FOR PHYSICAL IMAGINATION BUT I CAN BE IGNORE WHEN DEALING WITH THE QUEUE ALLOCATOR.
+     *            - It is just for parcels to have a place to be organized based on their Sector.
+     *            - - THIS MEANS to connect this to the prisma schema, the targetSectorId can be used to the Delivery Store sectorId field
+     *                - and we can ignore the maxWeight and maxVolume of the Container Bins in its Container Profile
+     * TO CONCLUDE: TODO
+     * - containerBarcode generation is in the Delivery Store Endpoint
+     * - Nothing to change in the schema design.
+     * - Rework on the Delivery Index and Delivery Queue Allocator
+     * - - we can get the parcels by facility Sectors and simply do the Queue Allocator for Motorcycle Vehicles.
+     * - - - Rework on the delivery queue allocator
+     * - - - Put the deliveries.test.ts back to GREEN STATE
+     * - Work on the Audit Trail (Delivery Log) and other models. TODO: Rest of the other Logs
+     * - - Make sure that every store, update and state changes, there is assertions to it.
+     */
   })
 
+  let finalFleetTransport: FleetTransport = result.fleetTransport
+
+  if (!finalFleetTransport.route && result.stops.length > 0) {
+    const osrmRoute = await calculateOsrmRoundtripRoute(
+      result.origin,
+      result.stops
+    )
+
+    if (osrmRoute?.geometry) {
+      finalFleetTransport = await fastify.prisma.fleetTransport.update({
+        where: { id: finalFleetTransport.id },
+        data: { route: osrmRoute.geometry },
+        include: { vehicle: { include: { vehicleProfile: true } } }
+      })
+    }
+  }
+
   return {
-    deliveryId: result.delivery.id,
-    code: result.delivery.code,
-    status: result.delivery.status,
-    fleetTransport: result.fleetTransport,
-    totalParcels: result.updatedParcels.length,
-    currentWeightGrams: result.delivery.currentWeightGrams,
-    currentVolumeCbm: result.delivery.currentVolumeCbm
+    delivery: {
+      ...result.delivery,
+      fleetTransport: finalFleetTransport
+    },
+    parcels: result.parcels,
+    totalWeightGrams: result.delivery.totalWeightGrams,
+    totalVolumeCbm: result.delivery.totalVolumeCbm,
+    totalDeclaredValue: result.delivery.totalDeclaredValue,
+    totalParcels: result.delivery.totalParcels
   }
 }
 
@@ -370,11 +530,11 @@ export async function updateDelivery(
       data: {
         ...(body.sectorId && { sectorId: body.sectorId }),
         ...(body.status && { status: body.status }),
-        ...(body.currentWeightGrams !== undefined && {
-          currentWeightGrams: body.currentWeightGrams
+        ...(body.totalWeightGrams !== undefined && {
+          totalWeightGrams: body.totalWeightGrams
         }),
-        ...(body.currentVolumeCbm !== undefined && {
-          currentVolumeCbm: body.currentVolumeCbm
+        ...(body.totalVolumeCbm !== undefined && {
+          totalVolumeCbm: body.totalVolumeCbm
         })
       },
       include: {
@@ -393,7 +553,8 @@ export async function updateDelivery(
       await tx.deliveryLog.create({
         data: {
           deliveryId: result.id,
-          status: body.status
+          status: body.status,
+          description: generateDeliveryEventDescription({ status: body.status })
         }
       })
     }
@@ -419,23 +580,19 @@ export async function deleteDelivery(fastify: FastifyInstance, code: string) {
   }
 
   await fastify.prisma.$transaction(async (tx) => {
-    // Unassign parcels associated with this delivery
     await tx.parcel.updateMany({
       where: { deliveryId: delivery.id },
       data: { deliveryId: null }
     })
 
-    // Delete delivery logs
     await tx.deliveryLog.deleteMany({
       where: { deliveryId: delivery.id }
     })
 
-    // Delete the delivery record
     await tx.delivery.delete({
       where: { id: delivery.id }
     })
 
-    // Optionally clean up the associated fleet transport if needed
     if (delivery.fleetTransportId) {
       await tx.fleetTransport
         .delete({
@@ -504,7 +661,12 @@ export async function distributeDelivery(
     await tx.deliveryLog.create({
       data: {
         deliveryId: delivery.id,
-        status: DeliveryStatus.Distributing
+        status: DeliveryStatus.Distributing,
+        description: generateDeliveryEventDescription({
+          status: DeliveryStatus.Distributing,
+          totalParcels: delivery.totalParcels,
+          currentWeightGrams: delivery.totalWeightGrams
+        })
       }
     })
 
@@ -617,7 +779,11 @@ export async function completeDelivery(fastify: FastifyInstance, code: string) {
     await tx.deliveryLog.create({
       data: {
         deliveryId: delivery.id,
-        status: DeliveryStatus.Completed
+        status: DeliveryStatus.Completed,
+        description: await generateDeliveryEventDescription({
+          status: DeliveryStatus.Completed,
+          totalDelivered: delivery.totalParcels
+        })
       }
     })
 
@@ -683,7 +849,6 @@ export async function cancelDelivery(
   }
 
   const result = await fastify.prisma.$transaction(async (tx) => {
-    // 1. Update Delivery status to Cancelled
     const updatedDelivery = await tx.delivery.update({
       where: { code },
       data: { status: DeliveryStatus.Cancelled },
@@ -699,16 +864,18 @@ export async function cancelDelivery(
       }
     })
 
-    // 2. Create Delivery Log
     const reasonText = body?.reason ? ` Reason: ${body.reason}` : ''
     await tx.deliveryLog.create({
       data: {
         deliveryId: delivery.id,
-        status: DeliveryStatus.Cancelled
+        status: DeliveryStatus.Cancelled,
+        description: generateDeliveryEventDescription({
+          status: DeliveryStatus.Cancelled,
+          reason: reasonText
+        })
       }
     })
 
-    // 3. Release associated parcels back to hub queue (unassign deliveryId)
     if (delivery.parcels.length > 0) {
       await tx.parcel.updateMany({
         where: { deliveryId: delivery.id },
@@ -750,4 +917,70 @@ export async function cancelDelivery(
   })
 
   return result
+}
+
+export async function allocateDelivery(
+  fastify: FastifyInstance,
+  facilityId: number,
+  body: AllocateDeliveryBody
+) {
+  const { sectorId, vehicleId } = body
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const sectorParcels = await tx.sector.findUniqueOrThrow({
+      where: { id: sectorId, facilityId },
+      include: { destinationParcels: true }
+    })
+    const { destinationParcels, ...sector } = sectorParcels
+
+    const motorcycle = await tx.physicalVehicle.findUniqueOrThrow({
+      where: { id: vehicleId, assignedFacilityId: facilityId },
+      include: { vehicleProfile: true }
+    })
+
+    const {
+      totalWeightGrams,
+      totalVolumeCbm,
+      totalDeclaredValue,
+      totalParcels,
+      allocatedParcels
+    } = queueAllocatorDelivery(destinationParcels, motorcycle)
+
+    const maxWeight = motorcycle.vehicleProfile.maxWeightCapacityG
+    const maxVolume =
+      motorcycle.vehicleProfile.maxUsableVolumeCbm *
+      (motorcycle.vehicleProfile.allocationVolumeTarget ?? 1.0)
+
+    const weightPercentage = (totalWeightGrams / maxWeight) * 100
+    const volumePercentage = (totalVolumeCbm / maxVolume) * 100
+    const maxPercentage = Math.max(weightPercentage, volumePercentage)
+
+    let thresholdStatus: 'PARTIAL' | 'FULL' = 'PARTIAL'
+    if (maxPercentage >= 100) {
+      thresholdStatus = 'FULL'
+    } else if (maxPercentage >= 85) {
+      thresholdStatus = 'PARTIAL' // or close to full
+    }
+
+    const totalWeightKg = totalWeightGrams / 1000
+    const totalMaxWeightKg = maxWeight / 1000
+
+    const displayBar = `${totalWeightKg.toLocaleString()}kg / ${totalMaxWeightKg.toLocaleString()}kg (${maxPercentage.toFixed(1)}%)`
+
+    return {
+      status: thresholdStatus,
+      metrics: {
+        totalWeightGrams,
+        maxWeightCapacityG: maxWeight,
+        currentCbm: Number(totalVolumeCbm.toFixed(4)),
+        maxCbm: Number(maxVolume.toFixed(4)),
+        utilizationPercentage: Number(maxPercentage.toFixed(1))
+      },
+      sector,
+      totalParcels,
+      totalDeclaredValue,
+      displayBar,
+      parcels: allocatedParcels
+    }
+  })
 }

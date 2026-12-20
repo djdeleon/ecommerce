@@ -3,10 +3,12 @@ import {
   ParcelStatus,
   DeliveryStatus,
   FleetTransportType,
-  Prisma
+  Prisma,
+  UserRole
 } from '@prisma/client'
 import { createParcel } from './parcel.factory.js'
 import { generateDeliveryCode } from '#modules/deliveries/service.js'
+import { generateDeliveryEventDescription } from '#modules/deliveries/state-machine.js'
 
 export interface CreateDeliveryOverrides {
   parcelAmount?: number
@@ -25,7 +27,7 @@ export async function createDelivery(
       sectors: true,
       vehicles: true,
       users: {
-        where: { role: 'Courier' },
+        where: { role: UserRole.Courier },
         include: { courier: true }
       }
     }
@@ -72,10 +74,13 @@ export async function createDelivery(
         fleetTransportId: fleetTransport.id,
         code,
         status: DeliveryStatus.Scheduled,
-        currentWeightGrams: 6000,
-        currentVolumeCbm: 0.015,
+        totalWeightGrams: 6000,
+        totalVolumeCbm: 0.015,
+        totalDeclaredValue: 100.0,
+        totalParcels: 1,
         ...overrides.deliveryOverrides
-      }
+      },
+      include: { sector: true }
     })
 
     await tx.parcel.updateMany({
@@ -86,7 +91,11 @@ export async function createDelivery(
     await tx.deliveryLog.create({
       data: {
         deliveryId: delivery.id,
-        status: DeliveryStatus.Scheduled
+        status: DeliveryStatus.Scheduled,
+        description: generateDeliveryEventDescription({
+          status: DeliveryStatus.Scheduled,
+          sectorCode: delivery.sector.code
+        })
       }
     })
 

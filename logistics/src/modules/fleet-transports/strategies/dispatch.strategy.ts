@@ -14,11 +14,17 @@ export type FleetTransportWithRelations = Prisma.FleetTransportGetPayload<{
         parcels: true
       }
     }
+    linehaul: {
+      include: {
+        parcels: true
+      }
+    }
     delivery: {
       include: {
         parcels: true
       }
     }
+    networkLeg: true
     courier: {
       include: {
         user: true

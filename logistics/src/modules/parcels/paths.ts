@@ -47,10 +47,11 @@ export const parcels = {
   outForDelivery: createPath(
     '/api/v1/parcels/:trackingNumber/out-for-delivery'
   ),
-  delivered: createPath('/api/v1/parcels/:trackingNumber/delivered'),
+  deliver: createPath('/api/v1/parcels/:trackingNumber/deliver'),
   failedDelivery: createPath('/api/v1/parcels/:trackingNumber/failed-delivery'),
   rejected: createPath('/api/v1/parcels/:trackingNumber/rejected'),
-  bag: createPath('/api/v1/parcels/:trackingNumber/bag/:containerBarcodeId')
+  bag: createPath('/api/v1/parcels/:trackingNumber/bag/:containerBarcodeId'),
+  delivery: createPath('/api/v1/parcels/:trackingNumber/delivery/:deliveryId')
 } as const
 
 export const adminParcels = {
@@ -67,5 +68,6 @@ export const clientParcels = {
   store: '/api/v1/client/parcels',
   show: createPath('/api/v1/client/parcels/:trackingNumber'),
   update: createPath('/api/v1/client/parcels/:trackingNumber'),
-  delete: createPath('/api/v1/client/parcels/:trackingNumber')
+  delete: createPath('/api/v1/client/parcels/:trackingNumber'),
+  handoffType: createPath('/api/v1/client/parcels/:trackingNumber/handoff-type')
 } as const

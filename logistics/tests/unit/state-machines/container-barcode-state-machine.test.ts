@@ -33,6 +33,12 @@ describe('Container Barcode State Machine Matrix', () => {
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Open,
+          ContainerStatus.InCargo
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Open,
           ContainerStatus.Delivered
         )
       ).toBe(false)
@@ -69,6 +75,12 @@ describe('Container Barcode State Machine Matrix', () => {
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Full,
+          ContainerStatus.InCargo
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Full,
           ContainerStatus.Delivered
         )
       ).toBe(false)
@@ -78,7 +90,7 @@ describe('Container Barcode State Machine Matrix', () => {
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Sealed,
-          ContainerStatus.Delivered
+          ContainerStatus.InCargo
         )
       ).toBe(true)
       expect(
@@ -102,6 +114,18 @@ describe('Container Barcode State Machine Matrix', () => {
           ContainerStatus.Full
         )
       ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Sealed,
+          ContainerStatus.Delivered
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Sealed,
+          ContainerStatus.Unbagged
+        )
+      ).toBe(false)
     })
 
     test('allows valid transitions from Delivered', () => {
@@ -117,13 +141,31 @@ describe('Container Barcode State Machine Matrix', () => {
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Delivered,
+          ContainerStatus.Delivered
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Delivered,
           ContainerStatus.Open
         )
       ).toBe(false)
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Delivered,
+          ContainerStatus.Full
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Delivered,
           ContainerStatus.Sealed
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Delivered,
+          ContainerStatus.InCargo
         )
       ).toBe(false)
     })
@@ -138,7 +180,19 @@ describe('Container Barcode State Machine Matrix', () => {
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Unbagged,
+          ContainerStatus.Full
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Unbagged,
           ContainerStatus.Sealed
+        )
+      ).toBe(false)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.Unbagged,
+          ContainerStatus.InCargo
         )
       ).toBe(false)
       expect(
@@ -149,7 +203,7 @@ describe('Container Barcode State Machine Matrix', () => {
       ).toBe(false)
     })
 
-    test('allows full happy path from Open -> Full -> Sealed -> Delivered -> Unbagged', () => {
+    test('allows full happy path from Open -> Full -> Sealed -> InCargo -> Delivered -> Unbagged', () => {
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Open,
@@ -165,6 +219,12 @@ describe('Container Barcode State Machine Matrix', () => {
       expect(
         canContainerBarcodeTransitionTo(
           ContainerStatus.Sealed,
+          ContainerStatus.InCargo
+        )
+      ).toBe(true)
+      expect(
+        canContainerBarcodeTransitionTo(
+          ContainerStatus.InCargo,
           ContainerStatus.Delivered
         )
       ).toBe(true)
@@ -192,6 +252,11 @@ describe('Container Barcode State Machine Matrix', () => {
         )
         assertContainerBarcodeTransition(
           ContainerStatus.Sealed,
+          ContainerStatus.InCargo,
+          'CB-001'
+        )
+        assertContainerBarcodeTransition(
+          ContainerStatus.InCargo,
           ContainerStatus.Delivered,
           'CB-001'
         )
@@ -255,6 +320,17 @@ describe('Container Barcode State Machine Matrix', () => {
       })
       expect(desc).toBe(
         'Container barcode CB-2026-001 has been securely sealed and is ready for transit.'
+      )
+    })
+
+    test('generates correct description for InCargo with barcodeCode', () => {
+      const desc = generateContainerBarcodeEventDescription({
+        status: ContainerStatus.InCargo,
+        transportCode: 'TRNSPRT-2026-001',
+        vehiclePlate: 'VHCL-2026-001'
+      })
+      expect(desc).toBe(
+        'Container barcode has been loaded into cargo transport (TRNSPRT-2026-001) using vehicle VHCL-2026-001.'
       )
     })
 

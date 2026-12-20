@@ -25,8 +25,8 @@ export const ContainerBarcodeSchema = Type.Object({
   sortingBatchId: Type.Optional(Type.Integer({ minimum: 1 })),
   fleetTransportId: Type.Optional(Type.Integer({ minimum: 1 })),
   status: ContainerStatusSchema,
-  totalWeight: Type.Integer({ minimum: 0 }),
-  totalCbm: Type.Number({ minimum: 0 }),
+  totalWeightGrams: Type.Integer({ minimum: 0 }),
+  totalVolumeCbm: Type.Number({ minimum: 0 }),
   totalParcels: Type.Integer({ minimum: 0 }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' })
@@ -97,6 +97,14 @@ export const SealContainerBarcodeSchema = {
   params: SealContainerBarcodeParamsSchema
 }
 
+// --- InCargo ---
+export const InCargoContainerBarcodeParamsSchema = Type.Object({
+  id: PositiveIntId
+})
+export const InCargoContainerBarcodeSchema = {
+  params: InCargoContainerBarcodeParamsSchema
+}
+
 // --- Deliver ---
 export const DeliverContainerBarcodeParamsSchema = Type.Object({
   id: PositiveIntId
@@ -146,6 +154,9 @@ export type FullContainerBarcodeParams = Static<
 >
 export type SealContainerBarcodeParams = Static<
   typeof SealContainerBarcodeParamsSchema
+>
+export type InCargoContainerBarcodeParams = Static<
+  typeof InCargoContainerBarcodeParamsSchema
 >
 export type DeliverContainerBarcodeParams = Static<
   typeof DeliverContainerBarcodeParamsSchema

@@ -15,6 +15,11 @@ export const ParcelBagParamsSchema = Type.Object({
   containerBarcodeId: Type.Integer({ minimum: 1 })
 })
 
+export const ParcelDeliveryParamsSchema = Type.Object({
+  trackingNumber: Type.String({ minLength: 1 }),
+  deliveryId: Type.Integer({ minimum: 1 })
+})
+
 // ============================================================================
 // Action-Specific Request Schemas (Action + Module + Body / Params / Schema)
 // ============================================================================
@@ -88,7 +93,7 @@ export const OutForDeliverySchema = {
 }
 
 // --- Delivered State ---
-export const DeliveredSchema = {
+export const DeliverSchema = {
   params: ParcelTrackingParamsSchema
 }
 
@@ -100,6 +105,11 @@ export const FailedDeliveryBodySchema = Type.Object({
 // --- Bag Route (Multiple Params) ---
 export const BagSchema = {
   params: ParcelBagParamsSchema
+}
+
+// --- Delivery Route (Multiple Params) ---
+export const DeliverySchema = {
+  params: ParcelDeliveryParamsSchema
 }
 
 export const FailedDeliverySchema = {
@@ -123,5 +133,6 @@ export const RejectedSchema = {
 export type CreateParcelBody = Static<typeof CreateParcelBodySchema>
 export type ParcelTrackingParams = Static<typeof ParcelTrackingParamsSchema>
 export type ParcelBagParams = Static<typeof ParcelBagParamsSchema>
+export type ParcelDeliveryParams = Static<typeof ParcelDeliveryParamsSchema>
 export type FailedDeliveryBody = Static<typeof FailedDeliveryBodySchema>
 export type RejectedBody = Static<typeof RejectedBodySchema>

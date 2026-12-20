@@ -112,7 +112,7 @@ export function queueAllocatorLinehaul(
   let j = 0
   const queue: QueuedVehicle[] = []
 
-  while (i < availableVehicles.length) {
+  while (i < availableVehicles.length && j < containerBarcodes.length) {
     const vehicle = availableVehicles[i]
 
     const maxWeightCapacityG = vehicle.vehicleProfile.maxWeightCapacityG

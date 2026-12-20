@@ -3,6 +3,7 @@ import {
   deleteContainerBarcode,
   deliverContainerBarcode,
   fullContainerBarcode,
+  inCargoContainerBarcode,
   indexContainerBarcode,
   labelContainerBarcode,
   sealContainerBarcode,
@@ -98,6 +99,16 @@ export async function sealContainerBarcodeHandler(
   return reply.code(200).send({
     message: 'Container Barcode sealed successfully.',
     data: await sealContainerBarcode(request.server, request.params.id)
+  })
+}
+
+export async function inCargoContainerBarcodeHandler(
+  request: FastifyRequest<{ Params: DeliverContainerBarcodeParams }>,
+  reply: FastifyReply
+) {
+  return reply.code(200).send({
+    message: 'Container Barcode loaded into cargo successfully.',
+    data: await inCargoContainerBarcode(request.server, request.params.id)
   })
 }
 

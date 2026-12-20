@@ -7,7 +7,6 @@ import {
   Facility,
   Container,
   PhysicalVehicle,
-  Sector,
   User,
   Prisma
 } from '@prisma/client'
@@ -34,16 +33,23 @@ export interface LocalBranchFacilityData extends Facility {
 export interface MegaGatewayFacilityData extends Facility {
   megaGatewayToken: string
   megaGatewaySector: SectorWithBarangays
+  vehicles: PhysicalVehicle[]
+  couriers: User[]
+  megaGatewaySectorContainer: Container
 }
 
 /**
  * MAR (Origin Branch) -> MNL (Destination Branch)
  */
 export async function infrastructureMarMnl(fastify: FastifyInstance) {
-  const { megaGatewayToken, megaGateway, megaGatewaySector } =
-    await megaGatewayFacility(fastify)
+  const {
+    megaGatewayToken,
+    megaGatewayData,
+    megaGatewaySector,
+    megaGatewaySectorContainer
+  } = await megaGatewayFacility(fastify)
   const { localBranchToken, localBranchData, localBranchSector } =
-    await localBranchFacility(fastify, megaGateway.id)
+    await localBranchFacility(fastify, megaGatewayData.id)
   const networkLegRoute = await fastify.prisma.networkLeg.findFirstOrThrow()
 
   return {
@@ -53,9 +59,10 @@ export async function infrastructureMarMnl(fastify: FastifyInstance) {
       localBranchSector
     } as LocalBranchFacilityData,
     destinationFacility: {
-      ...megaGateway,
+      ...megaGatewayData,
       megaGatewayToken,
-      megaGatewaySector
+      megaGatewaySector,
+      megaGatewaySectorContainer
     } as MegaGatewayFacilityData,
     networkLegRoute
   }
@@ -125,36 +132,98 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
     include: { barangays: true }
   })
 
-  const megaGatewayProfile = await fastify.prisma.vehicleProfile.create({
+  // 2 Motorcycles
+  const mcProfile = await fastify.prisma.vehicleProfile.create({
     data: {
-      brand: 'Mitsubishi',
-      modelName: 'L300',
-      variant: 'Van',
-      maxWeightCapacityG: 2000000,
-      maxUsableVolumeCbm: 5.0,
-      allocationVolumeTarget: 0.75,
-      lengthMm: 4000,
-      widthMm: 1700,
-      heightMm: 1800,
-      type: VehicleType.Van
+      brand: 'Honda',
+      modelName: 'Wave RSX Drum',
+      variant: 'Large Saddlebag',
+      maxWeightCapacityG: 60000,
+      maxUsableVolumeCbm: 0.18,
+      allocationVolumeTarget: 0.7,
+      lengthMm: 500,
+      widthMm: 500,
+      heightMm: 720,
+      type: VehicleType.Motorcycle
     }
   })
 
-  await fastify.prisma.physicalVehicle.create({
+  for (let i = 1; i <= 2; i++) {
+    const motor = await fastify.prisma.physicalVehicle.create({
+      data: {
+        vehicleProfileId: mcProfile.id,
+        assignedFacilityId: megaGateway.id,
+        status: PhysicalVehicleStatus.Available,
+        plateNumber: `MNL-MC-00${i}`
+      }
+    })
+    await fastify.prisma.physicalVehicleLog.create({
+      data: {
+        physicalVehicleId: motor.id,
+        status: PhysicalVehicleStatus.Available
+      }
+    })
+    await createCourier(fastify, {
+      userOverrides: {
+        assignedFacilityId: megaGateway.id
+      },
+      currentFacilityId: megaGateway.id
+    })
+  }
+
+  const vehicles = await fastify.prisma.physicalVehicle.findMany({
+    where: { assignedFacilityId: megaGateway.id }
+  })
+
+  const couriers = await fastify.prisma.user.findMany({
+    where: { assignedFacilityId: megaGateway.id, role: UserRole.Courier },
+    include: { courier: true }
+  })
+
+  /**
+   * Containers for Sector
+   */
+  const containerProfile = await createContainerProfile(fastify, {
+    brand: 'Logistics Core',
+    type: 'Bin',
+    variant: 'Heavy-Duty Sorting Bin (BIN-STD-01)',
+    maxWeightGrams: 50000, // e.g., 50 kg max capacity for a sorting bin
+    maxVolumeCbm: 0.25, // e.g., 0.25 CBM volume limit
+    lengthCm: 60.0, // 60 cm length
+    widthCm: 40.0, // 40 cm width
+    heightCm: 35.0 // 35 cm height
+  })
+
+  await app.prisma.container.create({
     data: {
-      vehicleProfileId: megaGatewayProfile.id,
-      assignedFacilityId: megaGateway.id,
-      status: PhysicalVehicleStatus.Available,
-      plateNumber: 'MNL-001'
+      profileId: containerProfile.id,
+      currentFacilityId: megaGateway.id,
+      targetSectorId: megaGatewaySector.id
     }
   })
+
+  const megaGatewaySectorContainers = await fastify.prisma.container.findMany({
+    where: {
+      currentFacilityId: megaGateway.id,
+      targetSectorId: megaGatewaySector.id
+    },
+    include: { profile: true }
+  })
+  const megaGatewaySectorContainer = megaGatewaySectorContainers[0]
 
   await createCourier(fastify, { currentFacilityId: megaGateway.id })
 
+  const megaGatewayData = {
+    ...megaGateway,
+    vehicles,
+    couriers
+  }
+
   return {
     megaGatewayToken,
-    megaGateway,
-    megaGatewaySector
+    megaGatewayData,
+    megaGatewaySector,
+    megaGatewaySectorContainer
   }
 }
 
@@ -260,7 +329,7 @@ export async function localBranchFacility(
   })
 
   for (let i = 1; i <= 4; i++) {
-    await fastify.prisma.physicalVehicle.create({
+    const van = await fastify.prisma.physicalVehicle.create({
       data: {
         vehicleProfileId: profile.id,
         assignedFacilityId: localBranch.id,
@@ -268,6 +337,13 @@ export async function localBranchFacility(
         plateNumber: `SJD-00${i}`
       }
     })
+    await fastify.prisma.physicalVehicleLog.create({
+      data: {
+        physicalVehicleId: van.id,
+        status: PhysicalVehicleStatus.Available
+      }
+    })
+
     await createCourier(fastify, {
       userOverrides: {
         assignedFacilityId: localBranch.id
@@ -293,12 +369,18 @@ export async function localBranchFacility(
   })
 
   for (let i = 1; i <= 2; i++) {
-    await fastify.prisma.physicalVehicle.create({
+    const motor = await fastify.prisma.physicalVehicle.create({
       data: {
         vehicleProfileId: mcProfile.id,
         assignedFacilityId: localBranch.id,
         status: PhysicalVehicleStatus.Available,
         plateNumber: `MC-00${i}`
+      }
+    })
+    await fastify.prisma.physicalVehicleLog.create({
+      data: {
+        physicalVehicleId: motor.id,
+        status: PhysicalVehicleStatus.Available
       }
     })
     await createCourier(fastify, {

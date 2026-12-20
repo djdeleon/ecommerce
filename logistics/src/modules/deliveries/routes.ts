@@ -2,8 +2,10 @@ import { userAuth } from '#commons/middlewares/user-auth.js'
 import { deliveries } from './paths.js'
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import {
+  allocateDeliveryHandler,
   cancelDeliveryHandler,
   completeDeliveryHandler,
+  createDeliveryHandler,
   deleteDeliveryHandler,
   distributeDeliveryHandler,
   indexDeliveryHandler,
@@ -12,6 +14,7 @@ import {
   updateDeliveryHandler
 } from './controller.js'
 import {
+  AllocateDeliverySchema,
   CancelDeliverySchema,
   CompleteDeliverySchema,
   DeleteDeliverySchema,
@@ -27,6 +30,12 @@ export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
     deliveries.index,
     { preHandler: [userAuth, facilityGuard] },
     indexDeliveryHandler
+  )
+
+  fastify.get(
+    deliveries.create,
+    { preHandler: [userAuth, facilityGuard] },
+    createDeliveryHandler
   )
 
   fastify.post(
@@ -69,5 +78,11 @@ export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
     deliveries.cancel.url,
     { schema: CancelDeliverySchema, preHandler: [userAuth] },
     cancelDeliveryHandler
+  )
+
+  fastify.post(
+    deliveries.allocate,
+    { schema: AllocateDeliverySchema, preHandler: [userAuth, facilityGuard] },
+    allocateDeliveryHandler
   )
 }

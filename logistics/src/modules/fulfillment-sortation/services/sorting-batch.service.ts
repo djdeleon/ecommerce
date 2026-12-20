@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify'
 import {
   ContainerStatus,
+  Facility,
   ParcelStatus,
   SortingBatchStatus
 } from '@prisma/client'
@@ -17,6 +18,7 @@ import {
   getOrCreateActiveContainerBarcode
 } from '#modules/containers/services/container-barcode.service.js'
 import { generateContainerBarcodeEventDescription } from '#modules/containers/container-barcode.state.js'
+import { getLastTwoCodeParts } from '#commons/utils/sorting-code.js'
 
 const MAX_BAG_WEIGHT_G = 30000 // 30kg limit
 const MAX_BAG_VOLUME_CBM = 0.03 // 30ltr limit
@@ -149,23 +151,40 @@ export async function tunnelScanSortingBatch(
     include: { destinationFacility: true }
   })
 
+  if (parcel.destinationFacilityId === parcel.currentFacilityId) {
+    // no need to get the next facility, the parcel has arrived at its final point.
+  }
+
   if (!parcel.currentFacilityId) {
     throw new Error("Parcel doesn't have a current facility.")
   }
 
   const currentFacilityId = parcel.currentFacilityId
-  const facility = await fastify.prisma.facility.findUniqueOrThrow({
+  const currentFacility = await fastify.prisma.facility.findUniqueOrThrow({
     where: { id: currentFacilityId }
   })
 
-  const nextFacility = await getNextFacility(
-    fastify,
-    facility.code,
-    parcel.routingPipeline
-  )
-  if (!nextFacility) {
-    throw new Error('Failed to identify or find next facility.')
+  let targetFacility: Facility | null = null
+
+  if (parcel.destinationFacilityId !== parcel.currentFacilityId) {
+    targetFacility = await getNextFacility(
+      fastify,
+      currentFacility.code,
+      parcel.routingPipeline
+    )
+    if (!targetFacility) {
+      throw new Error('Failed to identify or find next facility.')
+    }
   }
+  const parcelSector = await fastify.prisma.sector.findFirstOrThrow({
+    where: {
+      code: {
+        contains: getLastTwoCodeParts(parcel.sortingCode),
+        mode: 'insensitive'
+      }
+    },
+    include: { facility: true }
+  })
 
   // Slight realistic jitter (between -5% and +5%) to declared specs
   const jitterFactor = () => Math.random() * 0.1 + 0.95
@@ -181,7 +200,8 @@ export async function tunnelScanSortingBatch(
     fastify,
     activeSortingBatch.id,
     currentFacilityId,
-    nextFacility.id
+    targetFacility,
+    parcelSector.id
   )
 
   const shouldRolloverBag =
@@ -277,7 +297,8 @@ export async function tunnelScanSortingBatch(
       where: { id: parcel.id },
       data: {
         containerBarcodeId: targetContainerBarcodeId,
-        status: ParcelStatus.Sorting
+        status: ParcelStatus.Sorting,
+        sortingBatchId: activeSortingBatch.id
       }
     })
 
@@ -309,12 +330,19 @@ export async function tunnelScanSortingBatch(
     return auditLog
   })
 
+  const updatedParcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { id: parcel.id },
+    include: { containerBarcode: true, sortingBatch: true }
+  })
+
   return {
     tunnelSensorStatus: 'SUCCESS',
-    hardwareMessage: `Parcel routed to Chute for facility: ${nextFacility.name || 'Main Hub'}`,
+    hardwareMessage: `Parcel routed to Chute for facility: ${(targetFacility?.name ?? parcelSector.facility.name) || 'Main Hub'}`,
     data: {
       auditedParcel,
-      nextFacility
+      targetFacility,
+      parcelSector,
+      updatedParcel
     }
   }
 }

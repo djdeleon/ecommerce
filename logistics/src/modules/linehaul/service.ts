@@ -278,6 +278,13 @@ export async function storeLinehaul(
     let runningTotalVolumeCbm = 0
     let runningTotalParcels = 0
 
+    const linehaul = await tx.linehaul.create({
+      data: {
+        fleetTransportId: fleetTransport.id,
+        code: await generateLinehaulCode(tx)
+      }
+    })
+
     for (const barcode of containerBarcodes) {
       runningTotalWeightGrams += barcode.totalWeight
       runningTotalVolumeCbm += barcode.totalCbm
@@ -288,7 +295,8 @@ export async function storeLinehaul(
         await tx.parcel.updateMany({
           where: { id: { in: parcelIds } },
           data: {
-            status: ParcelStatus.InCargo
+            status: ParcelStatus.InCargo,
+            linehaulId: linehaul.id
           }
         })
 
@@ -306,14 +314,16 @@ export async function storeLinehaul(
       }
     }
 
-    const linehaul = await tx.linehaul.create({
+    const updatedLinehaul = await tx.linehaul.update({
+      where: { id: linehaul.id },
       data: {
         fleetTransportId: fleetTransport.id,
         code: await generateLinehaulCode(tx),
         totalWeightGrams: runningTotalWeightGrams,
         totalVolumeCbm: runningTotalVolumeCbm,
         totalParcels: runningTotalParcels
-      }
+      },
+      include: { parcels: true }
     })
 
     const updatedContainerBarcodes = await tx.containerBarcode.findMany({
@@ -322,14 +332,14 @@ export async function storeLinehaul(
     })
 
     return {
-      linehaul,
+      updatedLinehaul,
       fleetTransport,
       updatedContainerBarcodes
     }
   })
 
   return {
-    ...result.linehaul,
+    ...result.updatedLinehaul,
     fleetTransport: result.fleetTransport,
     containerBarcodes: result.updatedContainerBarcodes
   }
