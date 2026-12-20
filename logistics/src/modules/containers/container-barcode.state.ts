@@ -44,7 +44,7 @@ export function assertContainerBarcodeTransition(
 
 type ContainerBarcodeEventPayload =
   | { status: 'Open'; facilityName?: string }
-  | { status: 'Full'; totalParcels?: number; totalWeight?: number }
+  | { status: 'Full'; totalParcels?: number; totalWeightGrams?: number }
   | { status: 'Sealed'; barcodeCode?: string; sealedAt?: Date }
   | { status: 'InCargo'; transportCode?: string; vehiclePlate?: string }
   | { status: 'Delivered'; facilityName?: string }
@@ -58,7 +58,7 @@ export function generateContainerBarcodeEventDescription(
       return `Container barcode has been created and is open for parcel consolidation${payload.facilityName ? ` at ${payload.facilityName}` : ''}.`
 
     case ContainerStatus.Full:
-      return `Container barcode has reached capacity limit with ${payload.totalParcels ?? 'multiple'} parcels (${payload.totalWeight ?? 0}g) and is ready for sealing.`
+      return `Container barcode has reached capacity limit with ${payload.totalParcels ?? 'multiple'} parcels (${payload.totalWeightGrams ?? 0}g) and is ready for sealing.`
 
     case ContainerStatus.Sealed:
       return `Container barcode ${payload.barcodeCode ?? ''} has been securely sealed and is ready for transit.`

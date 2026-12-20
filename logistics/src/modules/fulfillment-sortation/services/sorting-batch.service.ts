@@ -205,8 +205,9 @@ export async function tunnelScanSortingBatch(
   )
 
   const shouldRolloverBag =
-    initialActiveBag.totalWeight + simulatedWeightGrams > MAX_BAG_WEIGHT_G ||
-    initialActiveBag.totalCbm + calculatedCbm > MAX_BAG_VOLUME_CBM ||
+    initialActiveBag.totalWeightGrams + simulatedWeightGrams >
+      MAX_BAG_WEIGHT_G ||
+    initialActiveBag.totalVolumeCbm + calculatedCbm > MAX_BAG_VOLUME_CBM ||
     initialActiveBag.totalParcels >= MAX_BAG_PARCELS
 
   const nextBagCode = shouldRolloverBag
@@ -269,8 +270,8 @@ export async function tunnelScanSortingBatch(
       where: { id: targetContainerBarcodeId },
       data: {
         totalParcels: { increment: 1 },
-        totalWeight: { increment: simulatedWeightGrams },
-        totalCbm: { increment: calculatedCbm }
+        totalWeightGrams: { increment: simulatedWeightGrams },
+        totalVolumeCbm: { increment: calculatedCbm }
       }
     })
 

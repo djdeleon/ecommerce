@@ -920,11 +920,14 @@ export async function bagParcel(
     await tx.containerBarcode.update({
       where: { id: containerBarcodeId },
       data: {
-        totalWeight: {
+        totalWeightGrams: {
           increment: updatedParcel.weightGrams
         },
-        totalCbm: {
+        totalVolumeCbm: {
           increment: updatedParcel.calculatedCbm
+        },
+        totalDeclaredValue: {
+          increment: updatedParcel.declaredValue
         },
         totalParcels: {
           increment: 1

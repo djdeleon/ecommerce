@@ -126,8 +126,8 @@ export function queueAllocatorLinehaul(
 
     while (j < containerBarcodes.length) {
       const container = containerBarcodes[j]
-      const containerTotalWeight = container.totalWeight
-      const containerTotalCbm = container.totalCbm
+      const containerTotalWeight = container.totalWeightGrams
+      const containerTotalCbm = container.totalVolumeCbm
 
       if (
         currentContainerTotalWeight + containerTotalWeight >

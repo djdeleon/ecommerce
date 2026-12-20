@@ -363,8 +363,8 @@ describe('Fleet Transport Domain', () => {
               data: {
                 code: 'LNH-20261005-ORIG',
                 fleetTransportId: fleetTransport.id,
-                currentWeightGrams: 4000,
-                currentVolumeCbm: 0.12,
+                totalWeightGrams: 4000,
+                totalVolumeCbm: 0.12,
                 status: LinehaulStatus.Scheduled
               }
             })
@@ -397,11 +397,11 @@ describe('Fleet Transport Domain', () => {
               })
             expect(dbTransport.dispatchedAt).not.toBeNull()
 
-            const dbMasterBag =
+            const dbContainerBarcodes =
               await app.prisma.containerBarcode.findUniqueOrThrow({
-                where: { id: container.id }
+                where: { id: containerBarcode.id }
               })
-            expect(dbMasterBag.status).toBe(ContainerStatus.Sealed)
+            expect(dbContainerBarcodes.status).toBe(ContainerStatus.Sealed)
 
             const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
               where: { id: parcel.id },
@@ -447,8 +447,8 @@ describe('Fleet Transport Domain', () => {
               data: {
                 code: 'LNH-20261005-REF',
                 fleetTransportId: fleetTransport.id,
-                currentWeightGrams: 3000,
-                currentVolumeCbm: 0.1,
+                totalWeightGrams: 3000,
+                totalVolumeCbm: 0.1,
                 status: LinehaulStatus.Scheduled
               }
             })
@@ -475,11 +475,11 @@ describe('Fleet Transport Domain', () => {
             )
             expect(body.data.scheduledFor).toBe(FleetTransportType.Linehaul)
 
-            const dbMasterBag =
+            const dbContainerBarcodes =
               await app.prisma.containerBarcode.findUniqueOrThrow({
                 where: { id: containerBarcode.id }
               })
-            expect(dbMasterBag.status).toBe(ContainerStatus.Sealed)
+            expect(dbContainerBarcodes.status).toBe(ContainerStatus.Sealed)
 
             const dbParcel = await app.prisma.parcel.findUniqueOrThrow({
               where: { id: parcel.id },
@@ -683,19 +683,17 @@ describe('Fleet Transport Domain', () => {
         expect(dbCourier.status).toBe(CourierStatus.Available)
       })
 
-      test('PATCH /api/v1/fleet-transports/:id/return: blocks return if transport has not arrived yet', async () => {
-        const { fleetTransport } = await createDelivery(app, {
-          parcelAmount: 1,
+      test('PATCH /api/v1/fleet-transports/:id/return: blocks return if manifest transport has not dispatched yet', async () => {
+        const { fleetTransport } = await createManifest(app, {
           parcelOverrides: {
+            parcelAmount: 1,
             originFacilityId: marikina.id,
             destinationFacilityId: manila.id,
-            status: ParcelStatus.OutForDelivery
+            status: ParcelStatus.ReadyForPickup
           },
           fleetTransportOverrides: {
             courierId: selectedMarikinaCourier.id,
-            scheduledFor: FleetTransportType.Delivery,
-            dispatchedAt: new Date(),
-            arrivedAt: null // Not arrived yet
+            scheduledFor: FleetTransportType.Manifest
           }
         })
 
@@ -709,7 +707,63 @@ describe('Fleet Transport Domain', () => {
 
         expect(response.statusCode).toBe(400)
         expect(body.message).toBe(
-          "Cannot arrive a run that hasn't been arrived."
+          "Cannot mark Manifest run as returned if it hasn't dispatched."
+        )
+      })
+
+      test('PATCH /api/v1/fleet-transports/:id/return: blocks return if linehaul transport has not arrived yet', async () => {
+        const { fleetTransport } = await createManifest(app, {
+          parcelOverrides: {
+            parcelAmount: 1,
+            originFacilityId: marikina.id,
+            destinationFacilityId: manila.id,
+            status: ParcelStatus.ArrivedAtHub
+          },
+          fleetTransportOverrides: {
+            courierId: selectedMarikinaCourier.id,
+            scheduledFor: FleetTransportType.Linehaul
+          }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: fleetTransports.return(fleetTransport.id),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(400)
+        expect(body.message).toBe(
+          "Cannot mark Linehaul run as returned if it hasn't arrived."
+        )
+      })
+
+      test('PATCH /api/v1/fleet-transports/:id/return: blocks return if delivery transport has not dispatched yet', async () => {
+        const { fleetTransport } = await createDelivery(app, {
+          parcelAmount: 1,
+          parcelOverrides: {
+            originFacilityId: marikina.id,
+            destinationFacilityId: manila.id,
+            status: ParcelStatus.OutForDelivery
+          },
+          fleetTransportOverrides: {
+            courierId: selectedMarikinaCourier.id,
+            scheduledFor: FleetTransportType.Delivery
+          }
+        })
+
+        const response = await app.inject({
+          method: 'PATCH',
+          url: fleetTransports.return(fleetTransport.id),
+          headers
+        })
+
+        const body = response.json()
+
+        expect(response.statusCode).toBe(400)
+        expect(body.message).toBe(
+          "Cannot mark Delivery run as returned if it hasn't dispatched."
         )
       })
     })
@@ -932,7 +986,7 @@ describe('Fleet Transport Domain', () => {
 
         expect(response.statusCode).toBe(400)
         expect(body.message).toBe(
-          "Cannot offload a Fleet Transport that hasn't been returned."
+          "Cannot offload a Fleet Transport that hasn't yet dispatched."
         )
       })
     })

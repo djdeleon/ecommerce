@@ -1,7 +1,3 @@
-/**
- * Combination of Manifest and Fleet Transport
- * - Fleet Transport is needed to transition from First MIle to Mid MIle
- */
 import { createParcel } from '#factory'
 import {
   ParcelStatus,
@@ -115,8 +111,8 @@ describe('First Mile Phase', () => {
         sectorId: selectedManifestQueue.originSectorId,
         courierId: selectedMarikinaCourier.id,
         vehicleId: selectedManifestQueue.selectedVehicle.id,
-        totalWeight: selectedManifestQueue.totalWeightGrams,
-        totalCbm: selectedManifestQueue.totalCbm,
+        totalWeightGrams: selectedManifestQueue.totalWeightGrams,
+        totalVolumeCbm: selectedManifestQueue.totalVolumeCbm,
         totalParcels: selectedManifestQueue.parcelIds.length,
         scheduledTime: new Date().toISOString(),
         parcelIds: selectedManifestQueue.parcelIds
@@ -129,14 +125,11 @@ describe('First Mile Phase', () => {
         body: manifestQueuePayload
       })
       const manifestStoreBody = manifestStoreResponse.json()
-      const manifest = manifestStoreBody.data.manifest
+      const manifest = manifestStoreBody.data
       const selectedVehicleId = manifestStoreBody.data.fleetTransport.vehicleId
-      console.log({ selectedVehicleId })
 
-      expect(manifestStoreBody.data.manifest.id).toBe(1)
-      expect(manifestStoreBody.data.manifest.status).toBe(
-        ManifestStatus.Scheduled
-      )
+      expect(manifestStoreBody.data.id).toBe(1)
+      expect(manifestStoreBody.data.status).toBe(ManifestStatus.Scheduled)
       expect(manifestStoreBody.data.fleetTransport).toBeDefined()
       expect(manifestStoreBody.data.fleetTransport.scheduledFor).toBe(
         FleetTransportType.Manifest
@@ -154,7 +147,6 @@ describe('First Mile Phase', () => {
         headers
       })
       const fleetTransportDispatchBody = fleetTransportDispatchResponse.json()
-      console.log(fleetTransportDispatchBody.data.vehicle)
       expect(fleetTransportDispatchBody.data.manifest.status).toBe(
         ManifestStatus.Accumulating
       )
@@ -190,11 +182,12 @@ describe('First Mile Phase', () => {
         headers
       })
       const fleetTransportReturnBody = fleetTransportReturnResponse.json()
+
       expect(fleetTransportReturnBody.data.arrivedAt).toBeNull()
       expect(fleetTransportReturnBody.data.returnedAt).toBeDefined()
       expect(fleetTransportReturnBody.data.manifest.parcels).toHaveLength(1)
       expect(fleetTransportReturnBody.data.manifest.parcels[0].manifestId).toBe(
-        manifestStoreBody.data.manifest.id
+        manifest.id
       )
       expect(fleetTransportReturnBody.data.manifest.parcels[0].status).toBe(
         ParcelStatus.ArrivedAtOriginHub
@@ -216,7 +209,6 @@ describe('First Mile Phase', () => {
         headers
       })
       const fleetTransportOffloadBody = fleetTransportOffloadResponse.json()
-      console.log({ fleetTransportOffloadBody })
       // Fleet Transport Lifecycle complete
       expect(fleetTransportOffloadBody.data.offloadedAt).toBeDefined()
       fleetTransportOffloadBody.data.manifest.parcels.forEach((p: Parcel) =>
@@ -276,7 +268,6 @@ describe('First Mile Phase', () => {
         body: payload
       })
       const linehaulStoreBody = linehaulStoreResponse.json()
-      console.log({ linehaulStoreBody })
 
       /**
        * Two ways of loading the Containers in the Vehicle
@@ -336,7 +327,6 @@ describe('First Mile Phase', () => {
           where: { parcelId: parcel.id, facilityId: marikina.id },
           orderBy: { createdAt: 'desc' }
         })
-      console.log({ parcelMarikinaPipelinesDeparted })
       expect(parcelMarikinaPipelinesDeparted).toHaveLength(3)
       expect(parcelMarikinaPipelinesDeparted[0].status).toBe(
         PipelineStatus.Departed
@@ -349,7 +339,6 @@ describe('First Mile Phase', () => {
           where: { parcelId: parcel.id, facilityId: manila.id },
           orderBy: { createdAt: 'desc' }
         })
-      console.log({ parcelManilaPipelinesIncoming })
       expect(parcelManilaPipelinesIncoming).toHaveLength(1)
       expect(parcelManilaPipelinesIncoming[0].status).toBe(
         PipelineStatus.Incoming

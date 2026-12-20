@@ -94,7 +94,7 @@ describe('Parcel and ContainerBarcode Interaction', () => {
 
     // Initial container state check
     expect(containerBarcode.totalParcels).toBe(0)
-    expect(containerBarcode.totalWeight).toBe(0)
+    expect(containerBarcode.totalWeightGrams).toBe(0)
 
     // --- Parcel A ---
     const parcelA = await createParcel(app, {
@@ -125,8 +125,8 @@ describe('Parcel and ContainerBarcode Interaction', () => {
       where: { id: containerBarcode.id }
     })
     expect(dbContainer.totalParcels).toBe(1)
-    expect(dbContainer.totalWeight).toBe(2000)
-    expect(dbContainer.totalCbm).toBe(0.001)
+    expect(dbContainer.totalWeightGrams).toBe(2000)
+    expect(dbContainer.totalVolumeCbm).toBe(0.001)
 
     // --- Parcel B ---
     const parcelB = await createParcel(app, {
@@ -157,8 +157,8 @@ describe('Parcel and ContainerBarcode Interaction', () => {
       where: { id: containerBarcode.id }
     })
     expect(dbContainer.totalParcels).toBe(2)
-    expect(dbContainer.totalWeight).toBe(4000)
-    expect(dbContainer.totalCbm).toBe(0.002)
+    expect(dbContainer.totalWeightGrams).toBe(4000)
+    expect(dbContainer.totalVolumeCbm).toBe(0.002)
 
     // --- Parcel C ---
     const parcelC = await createParcel(app, {
@@ -189,8 +189,8 @@ describe('Parcel and ContainerBarcode Interaction', () => {
       where: { id: containerBarcode.id }
     })
     expect(dbContainer.totalParcels).toBe(3)
-    expect(dbContainer.totalWeight).toBe(6000)
-    expect(dbContainer.totalCbm).toBe(0.003)
+    expect(dbContainer.totalWeightGrams).toBe(6000)
+    expect(dbContainer.totalVolumeCbm).toBe(0.003)
 
     // --- Seal Container ---
     const sealResponse = await app.inject({
@@ -242,7 +242,7 @@ describe('Parcel and ContainerBarcode Interaction', () => {
 
       // Initial container state check
       expect(containerBarcode.totalParcels).toBe(0)
-      expect(containerBarcode.totalWeight).toBe(0)
+      expect(containerBarcode.totalWeightGrams).toBe(0)
 
       const createdParcelIds: number[] = []
 
@@ -277,8 +277,10 @@ describe('Parcel and ContainerBarcode Interaction', () => {
           }
         )
         expect(dbContainer.totalParcels).toBe(j + 1)
-        expect(dbContainer.totalWeight).toBe((j + 1) * 330000)
-        expect(dbContainer.totalCbm).toBe(Number(((j + 1) * 0.001).toFixed(3)))
+        expect(dbContainer.totalWeightGrams).toBe((j + 1) * 330000)
+        expect(dbContainer.totalVolumeCbm).toBe(
+          Number(((j + 1) * 0.001).toFixed(3))
+        )
       }
 
       // --- Seal Container ---

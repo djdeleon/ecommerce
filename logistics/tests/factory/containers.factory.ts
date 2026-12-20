@@ -73,6 +73,7 @@ export async function createContainerBarcode(
     status,
     totalWeightGrams: 0,
     totalVolumeCbm: 0,
+    totalDeclaredValue: 0,
     totalParcels: 0,
     ...overrides
   }

@@ -58,8 +58,8 @@ describe('Container Barcode Domain', () => {
         code: 'CB-20261005-999',
         containerId: container.id,
         status: ContainerStatus.Open,
-        totalWeight: 1000,
-        totalCbm: 0.5,
+        totalWeightGrams: 1000,
+        totalVolumeCbm: 0.5,
         totalParcels: 5
       }
 
@@ -79,8 +79,8 @@ describe('Container Barcode Domain', () => {
         code: payload.code,
         containerId: payload.containerId,
         status: payload.status,
-        totalWeight: payload.totalWeight,
-        totalCbm: payload.totalCbm,
+        totalWeightGrams: payload.totalWeightGrams,
+        totalVolumeCbm: payload.totalVolumeCbm,
         totalParcels: payload.totalParcels,
         createdAt: expect.any(String),
         updatedAt: expect.any(String)

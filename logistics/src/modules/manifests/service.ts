@@ -17,11 +17,12 @@ import {
   calculateOsrmRoundtripRoute,
   CoordinatePoint
 } from '#modules/routing/service.js'
-import { PrismaClient } from '@prisma/client/extension'
 
 export async function generateManifestCode(
-  fastify: FastifyInstance
+  handler: Prisma.TransactionClient | FastifyInstance
 ): Promise<string> {
+  const db = 'prisma' in handler ? handler.prisma : handler
+
   const today = new Date()
   const year = today.getFullYear()
   const month = String(today.getMonth() + 1).padStart(2, '0')
@@ -29,7 +30,7 @@ export async function generateManifestCode(
 
   const datePrefix = `MNF-${year}${month}${day}`
 
-  const countToday = await fastify.prisma.manifest.count({
+  const countToday = await db.manifest.count({
     where: {
       code: {
         startsWith: datePrefix
@@ -453,15 +454,24 @@ export async function storeManifest(
       }
     })
 
+    const metric = await tx.parcel.aggregate({
+      where: { id: { in: data.parcelIds } },
+      _sum: { weightGrams: true, calculatedCbm: true, declaredValue: true }
+    })
+    const totalWeightGrams = metric._sum.weightGrams ?? 0
+    const totalVolumeCbm = metric._sum.calculatedCbm ?? 0
+    const totalDeclaredValue = metric._sum.declaredValue ?? 0
+
     const manifest = await tx.manifest.create({
       data: {
         sectorId: data.sectorId,
         fleetTransportId: fleetTransport.id,
         code,
         status: ManifestStatus.Scheduled,
-        totalWeight: data.totalWeight,
-        totalCbm: data.totalCbm,
-        totalParcels: data.totalParcels
+        totalWeightGrams,
+        totalVolumeCbm,
+        totalDeclaredValue,
+        totalParcels: data.parcelIds.length
       }
     })
 
@@ -537,13 +547,8 @@ export async function storeManifest(
   }
 
   return {
-    manifest: txResult.manifest,
-    code: txResult.manifest.code,
-    fleetTransportId: finalFleetTransport.id,
-    fleetTransport: finalFleetTransport,
-    totalParcels: txResult.updatedParcels.length,
-    totalWeight: txResult.manifest.totalWeight,
-    totalCbm: txResult.manifest.totalCbm
+    ...txResult.manifest,
+    fleetTransport: finalFleetTransport
   }
 }
 
@@ -573,15 +578,18 @@ export async function updateManifest(
   code: string,
   data: UpdateManifestBody
 ) {
-  const updatedManifest = await fastify.prisma.manifest.update({
+  return await fastify.prisma.manifest.update({
     where: { code },
     data: {
       ...(data.status !== undefined && { status: data.status }),
-      ...(data.totalWeight !== undefined && {
-        totalWeight: data.totalWeight
+      ...(data.totalWeightGrams !== undefined && {
+        totalWeightGrams: data.totalWeightGrams
       }),
-      ...(data.totalCbm !== undefined && {
-        totalCbm: data.totalCbm
+      ...(data.totalVolumeCbm !== undefined && {
+        totalVolumeCbm: data.totalVolumeCbm
+      }),
+      ...(data.totalDeclaredValue !== undefined && {
+        totalDeclaredValue: data.totalDeclaredValue
       }),
       ...(data.totalParcels !== undefined && {
         totalParcels: data.totalParcels
@@ -593,8 +601,6 @@ export async function updateManifest(
       }
     }
   })
-
-  return updatedManifest
 }
 
 export async function deleteManifest(fastify: FastifyInstance, code: string) {
@@ -659,8 +665,13 @@ export async function accumulateManifest(
   })
 }
 
-export async function completeManifest(prisma: PrismaClient, code: string) {
-  const manifest = await prisma.manifest.findUniqueOrThrow({
+export async function completeManifest(
+  handler: Prisma.TransactionClient | FastifyInstance,
+  code: string
+) {
+  const db = 'prisma' in handler ? handler.prisma : handler
+
+  const manifest = await db.manifest.findUniqueOrThrow({
     where: { code },
     include: { parcels: true, fleetTransport: true }
   })
@@ -671,7 +682,25 @@ export async function completeManifest(prisma: PrismaClient, code: string) {
     manifest.code
   )
 
-  await prisma.$transaction(async (tx) => {
+  const totalParcels = await db.parcel.aggregate({
+    where: { manifestId: manifest.id },
+    _count: { id: true }
+  })
+  const totalPickedUpParcels = await db.parcel.aggregate({
+    where: { manifestId: manifest.id, status: ParcelStatus.PickedUp },
+    _count: { id: true }
+  })
+  const remainingParcels =
+    totalParcels._count.id - totalPickedUpParcels._count.id
+  if (remainingParcels > 0) {
+    const error = new Error(
+      `Delivery cannot be completed. There are ${remainingParcels} parcels left...`
+    ) as Error & { statusCode: number }
+    error.statusCode = 400
+    throw error
+  }
+
+  return await db.$transaction(async (tx) => {
     return await updateAndLogManifest(tx, manifest.id, ManifestStatus.Completed)
   })
 }

@@ -219,6 +219,14 @@ export function queueAllocatorDelivery(
      * Multiple Sectors with Single Parcel with Single Available Motor
      * - what do you mean by this? Each Sectors have Single Parcel and Available Motor?
      * - - If this is what you mean then this specific scenario is already handled in the Single Sector Scenarios.
+     *
+     * let's give the involved Entities abilities
+     * - Motor can allocate full capacity
+     * - Motor can allocate full capacity w/ remaning parcels.
+     * - Motor can allocate partial capacity
+     * - Motor can be 0, 3, 5
+     * - Parcel can be 0, 100, 10,000
+     * - Sector can be 0, 3, 5
      */
   }
 

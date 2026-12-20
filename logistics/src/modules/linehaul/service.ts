@@ -5,18 +5,20 @@ import {
   ContainerStatus,
   PhysicalVehicleStatus,
   VehicleType,
-  ParcelStatus
+  ParcelStatus,
+  Prisma
 } from '@prisma/client'
 import { StoreLinehaulBody, UpdateLinehaulBody } from './schema.js'
 import { storeFleetTransport } from '#modules/fleet-transports/service.js'
 import { createFacility } from '#factory'
 import { queueAllocatorLinehaul } from './utils/queue-allocator.js'
 import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
-import { PrismaClient } from '@prisma/client/extension'
 
 export async function generateLinehaulCode(
-  prisma: PrismaClient
+  handler: Prisma.TransactionClient | FastifyInstance
 ): Promise<string> {
+  const db = 'prisma' in handler ? handler.prisma : handler
+
   const today = new Date()
   const year = today.getFullYear()
   const month = String(today.getMonth() + 1).padStart(2, '0')
@@ -24,7 +26,7 @@ export async function generateLinehaulCode(
 
   const datePrefix = `LNH-${year}${month}${day}`
 
-  const countToday = await prisma.linehaul.count({
+  const countToday = await db.linehaul.count({
     where: {
       code: {
         startsWith: datePrefix
@@ -276,6 +278,7 @@ export async function storeLinehaul(
 
     let runningTotalWeightGrams = 0
     let runningTotalVolumeCbm = 0
+    let runningTotalDeclaredValue = 0
     let runningTotalParcels = 0
 
     const linehaul = await tx.linehaul.create({
@@ -286,8 +289,9 @@ export async function storeLinehaul(
     })
 
     for (const barcode of containerBarcodes) {
-      runningTotalWeightGrams += barcode.totalWeight
-      runningTotalVolumeCbm += barcode.totalCbm
+      runningTotalWeightGrams += barcode.totalWeightGrams
+      runningTotalVolumeCbm += barcode.totalVolumeCbm
+      runningTotalDeclaredValue += Number(barcode.totalDeclaredValue)
       runningTotalParcels += barcode.totalParcels
       const parcelIds = barcode.parcels.map((p) => p.id)
 
@@ -321,7 +325,9 @@ export async function storeLinehaul(
         code: await generateLinehaulCode(tx),
         totalWeightGrams: runningTotalWeightGrams,
         totalVolumeCbm: runningTotalVolumeCbm,
-        totalParcels: runningTotalParcels
+        totalDeclaredValue: runningTotalDeclaredValue,
+        totalParcels: runningTotalParcels,
+        totalBarcodes: containerBarcodes.length
       },
       include: { parcels: true }
     })

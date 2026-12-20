@@ -1044,8 +1044,8 @@ describe('Parcel Domain', () => {
           }
         )
         expect(dbContainer.totalParcels).toBe(1)
-        expect(dbContainer.totalWeight).toBe(1000)
-        expect(dbContainer.totalCbm).toBe(parcel.calculatedCbm)
+        expect(dbContainer.totalWeightGrams).toBe(1000)
+        expect(dbContainer.totalVolumeCbm).toBe(parcel.calculatedCbm)
 
         // Verify parcel log was written
         const dbParcel = await app.prisma.parcel.findUniqueOrThrow({

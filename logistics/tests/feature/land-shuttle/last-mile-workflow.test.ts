@@ -108,8 +108,8 @@ describe('Last Mile Phase', () => {
       const containerBarcode = await createContainerBarcode(app, {
         containerId: container.id,
         status: ContainerStatus.Sealed,
-        totalWeight: 2000,
-        totalCbm: 0.001,
+        totalWeightGrams: 2000,
+        totalVolumeCbm: 0.001,
         totalParcels: 1
       })
 
@@ -196,31 +196,31 @@ describe('Last Mile Phase', () => {
       )
 
       /** Setup the Delivery */
-      const deliveryIndexResponse = await app.inject({
-        method: 'GET',
-        url: deliveries.index,
-        headers: { authorization: `Bearer ${manila.megaGatewayToken}` }
-      })
-      const deliveryIndexBody = deliveryIndexResponse.json()
-      console.log({ deliveryIndexBody })
-      console.log(deliveryIndexBody.data.sectorQueue)
-      const selectedDeliverySectorQueue = deliveryIndexBody.data.sectorQueue[0]
-      console.log({ selectedDeliverySectorQueue })
-      const selectedDeliverySectorQueueEntry =
-        selectedDeliverySectorQueue.queueEntries[0]
-      console.log(selectedDeliverySectorQueueEntry)
-      let tParcels = 0
-      let tWeightGrams = 0
-      let tVolumeCbm = 0
+      // const deliveryIndexResponse = await app.inject({
+      //   method: 'GET',
+      //   url: deliveries.index,
+      //   headers: { authorization: `Bearer ${manila.megaGatewayToken}` }
+      // })
+      // const deliveryIndexBody = deliveryIndexResponse.json()
+      // console.log({ deliveryIndexBody })
+      // console.log(deliveryIndexBody.data.sectorQueue)
+      // const selectedDeliverySectorQueue = deliveryIndexBody.data.sectorQueue[0]
+      // console.log({ selectedDeliverySectorQueue })
+      // const selectedDeliverySectorQueueEntry =
+      //   selectedDeliverySectorQueue.queueEntries[0]
+      // console.log(selectedDeliverySectorQueueEntry)
+      // let tParcels = 0
+      // let tWeightGrams = 0
+      // let tVolumeCbm = 0
 
-      const containerBarcodeIds =
-        selectedDeliverySectorQueueEntry.containers.map((c) => c.id)
+      // const containerBarcodeIds =
+      //   selectedDeliverySectorQueueEntry.containers.map((c) => c.id)
 
-      selectedDeliverySectorQueueEntry.containers.forEach((c) => {
-        tParcels += c.totalParcels
-        tWeightGrams += c.totalWeight
-        tVolumeCbm += c.totalCbm
-      })
+      // selectedDeliverySectorQueueEntry.containers.forEach((c) => {
+      //   tParcels += c.totalParcels
+      //   tWeightGrams += c.totalWeightGrams
+      //   tVolumeCbm += c.totalVolumeCbm
+      // })
 
       /**
        * TODO:
@@ -228,15 +228,11 @@ describe('Last Mile Phase', () => {
        * 2. parcelIds
        */
       const payload = {
-        sectorId: selectedDeliverySectorQueue.id,
+        sectorId: selectedManilaSector.id,
         networkLegId: networkLeg.id,
         courierId: selectedMarikinaCourier.id,
         vehicleId: selectedMarikinaVehicle.id,
-        scheduledTime: new Date().toISOString(),
-        totalWeightGrams: tWeightGrams,
-        totalVolumeCbm: tVolumeCbm,
-        totalParcels: tParcels,
-        containerBarcodeIds: containerBarcodeIds
+        scheduledTime: new Date().toISOString()
       }
       const deliveryStoreResponse = await app.inject({
         method: 'POST',
@@ -246,11 +242,12 @@ describe('Last Mile Phase', () => {
       })
       const deliveryStoreBody = deliveryStoreResponse.json()
       console.log({ deliveryStoreBody })
-      const fleetTransportDelivery = deliveryStoreBody.data.fleetTransport
+      const fleetTransportDelivery =
+        deliveryStoreBody.data.delivery.fleetTransport
       console.log({ fleetTransportDelivery })
       expect(fleetTransportDelivery.networkLegId).toBeNull()
       expect(fleetTransportDelivery.route).toBeDefined()
-      const delivery = deliveryStoreBody.data
+      const delivery = deliveryStoreBody.data.delivery
       console.log({ delivery })
 
       const fleetTransportDispatchResponse = await app.inject({
@@ -265,7 +262,7 @@ describe('Last Mile Phase', () => {
         DeliveryStatus.Distributing
       )
       expect(fleetTransportDispatchBody.data.delivery.sectorId).toBe(
-        selectedDeliverySectorQueue.id
+        selectedManilaSector.id
       )
       const selectedDeliveryParcel =
         fleetTransportDispatchBody.data.delivery.parcels[0]

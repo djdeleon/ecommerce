@@ -21,12 +21,13 @@ export const ContainerBarcodeSchema = Type.Object({
   id: PositiveIntId,
   code: Type.String({ minLength: 1, maxLength: 50 }),
   containerId: PositiveIntId,
-  Container: Type.Optional(ContainerSchema),
+  container: Type.Optional(ContainerSchema),
   sortingBatchId: Type.Optional(Type.Integer({ minimum: 1 })),
   fleetTransportId: Type.Optional(Type.Integer({ minimum: 1 })),
   status: ContainerStatusSchema,
   totalWeightGrams: Type.Integer({ minimum: 0 }),
   totalVolumeCbm: Type.Number({ minimum: 0 }),
+  totalDeclaredValue: Type.Number({ minimum: 0 }),
   totalParcels: Type.Integer({ minimum: 0 }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' })
@@ -44,7 +45,7 @@ export const IndexContainerBarcodeResponseSchema = Type.Object({
 // --- Store ---
 export const StoreContainerBarcodeBodySchema = Type.Omit(
   ContainerBarcodeSchema,
-  ['id', 'Container', 'createdAt', 'updatedAt']
+  ['id', 'container', 'createdAt', 'updatedAt']
 )
 export const StoreContainerBarcodeSchema = {
   body: StoreContainerBarcodeBodySchema

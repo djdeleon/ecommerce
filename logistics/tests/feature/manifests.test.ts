@@ -93,8 +93,6 @@ describe('Manifest Domain', async () => {
         sectorId: selectedMarikinaSector.id,
         courierId: selectedMarikinaCourier.id,
         vehicleId: selectedMarikinaVehicle.id,
-        totalWeight: 1500,
-        totalCbm: 0.003,
         scheduledTime: scheduledTimeStr,
         parcelIds: [parcel.id]
       }
@@ -112,8 +110,8 @@ describe('Manifest Domain', async () => {
       expect(body.message).toBe('Manifest created successfully.')
       expect(body.data.code).toMatch(/^MNF-\d{8}-\d{3}$/)
       expect(body.data.totalParcels).toBe(1)
-      expect(body.data.totalWeight).toBe(1500)
-      expect(body.data.totalCbm).toBe(0.003)
+      expect(body.data.totalWeightGrams).toBe(1500)
+      expect(body.data.totalVolumeCbm).toBe(0.003)
 
       // Verify database side-effects
       const dbManifest = await app.prisma.manifest.findUnique({
@@ -128,7 +126,7 @@ describe('Manifest Domain', async () => {
       expect(dbManifest).not.toBeNull()
       expect(dbManifest?.status).toBe(ManifestStatus.Scheduled)
       expect(dbManifest?.sectorId).toBe(selectedMarikinaSector.id)
-      expect(dbManifest?.totalWeight).toBe(1500)
+      expect(dbManifest?.totalWeightGrams).toBe(1500)
 
       expect(dbManifest?.fleetTransportId).toBeTruthy()
       expect(dbManifest?.fleetTransport).toMatchObject({
@@ -187,15 +185,15 @@ describe('Manifest Domain', async () => {
           status: ParcelStatus.OutForDelivery
         },
         manifestOverrides: {
-          totalWeight: 1000,
-          totalCbm: 0.002,
+          totalWeightGrams: 1000,
+          totalVolumeCbm: 0.002,
           status: ManifestStatus.Scheduled
         }
       })
 
       const updatePayload = {
-        totalWeight: 2500,
-        totalCbm: 0.005,
+        totalWeightGrams: 2500,
+        totalVolumeCbm: 0.005,
         status: ManifestStatus.Accumulating
       }
 
@@ -207,17 +205,18 @@ describe('Manifest Domain', async () => {
       })
 
       const body = response.json()
+      console.log(body)
 
       expect(response.statusCode).toBe(200)
       expect(body.message).toBe('Manifest updated successfully.')
-      expect(body.data.totalWeight).toBe(2500)
-      expect(body.data.totalCbm).toBe(0.005)
+      expect(body.data.totalWeightGrams).toBe(2500)
+      expect(body.data.totalVolumeCbm).toBe(0.005)
       expect(body.data.status).toBe(ManifestStatus.Accumulating)
 
       const dbManifest = await app.prisma.manifest.findUnique({
         where: { code: manifest.code }
       })
-      expect(dbManifest?.totalWeight).toBe(2500)
+      expect(dbManifest?.totalWeightGrams).toBe(2500)
       expect(dbManifest?.status).toBe(ManifestStatus.Accumulating)
     })
 
@@ -355,7 +354,7 @@ describe('Manifest Domain', async () => {
 
         const dbManifest = await app.prisma.manifest.findUniqueOrThrow({
           where: { id: manifest.id },
-          include: { logs: { orderBy: { createdAt: 'asc' } } }
+          include: { logs: { orderBy: { recordedAt: 'asc' } } }
         })
 
         expect(dbManifest.status).toBe(ManifestStatus.Completed)
@@ -419,7 +418,7 @@ describe('Manifest Domain', async () => {
         const dbManifest = await app.prisma.manifest.findUniqueOrThrow({
           where: { id: manifest.id },
           include: {
-            logs: { orderBy: { createdAt: 'asc' } },
+            logs: { orderBy: { recordedAt: 'asc' } },
             parcels: { include: { parcelLogs: true } }
           }
         })

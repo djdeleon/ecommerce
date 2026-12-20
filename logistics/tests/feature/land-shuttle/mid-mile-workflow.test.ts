@@ -5,7 +5,6 @@ import {
   MegaGatewayFacilityData,
   infrastructureMarMnl
 } from '#factory/infrastructure.factory.js'
-import { createManifest } from '#factory/manifest.factory.js'
 import { fleetTransports } from '#modules/fleet-transports/paths.js'
 import { linehauls } from '#modules/linehaul/paths.js'
 import {
@@ -15,7 +14,6 @@ import {
   User,
   Barangay,
   NetworkLeg,
-  HandoffType,
   ParcelStatus,
   ManifestStatus,
   FleetTransportType,
@@ -98,8 +96,9 @@ describe('Mid Mile Phase', () => {
       const containerBarcode = await createContainerBarcode(app, {
         containerId: container.id,
         status: ContainerStatus.Sealed,
-        totalWeight: 2000,
-        totalCbm: 0.001,
+        totalWeightGrams: 2000,
+        totalVolumeCbm: 0.001,
+        totalDeclaredValue: 100.0,
         totalParcels: 1
       })
 

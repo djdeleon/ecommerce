@@ -4,11 +4,12 @@ import {
   QueueAllocatorLinehaulVehicle,
   queueAllocatorLinehaul
 } from '#modules/linehaul/utils/queue-allocator.js'
+import { Decimal } from '@prisma/client/runtime/client'
 
 function makeContainer(
   id: number,
-  totalWeight: number,
-  totalCbm: number
+  totalWeightGrams: number,
+  totalVolumeCbm: number
 ): ContainerBarcode {
   return {
     id,
@@ -17,8 +18,9 @@ function makeContainer(
     sortingBatchId: 1,
     fleetTransportId: null,
     status: ContainerStatus.Open,
-    totalWeight,
-    totalCbm,
+    totalWeightGrams,
+    totalVolumeCbm,
+    totalDeclaredValue: new Decimal(100.0),
     totalParcels: 1,
     createdAt: new Date(),
     updatedAt: new Date()

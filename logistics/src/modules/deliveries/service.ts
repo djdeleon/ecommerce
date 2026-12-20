@@ -7,6 +7,7 @@ import {
   FleetTransportType,
   ParcelStatus,
   PhysicalVehicleStatus,
+  Prisma,
   UserRole,
   VehicleType
 } from '@prisma/client'
@@ -22,15 +23,16 @@ import {
   generateDeliveryEventDescription
 } from './state-machine.js'
 import { queueAllocatorDelivery } from './utils/queue-allocator.js'
-import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
 import {
   calculateOsrmRoundtripRoute,
   CoordinatePoint
 } from '#modules/routing/service.js'
 
 export async function generateDeliveryCode(
-  fastify: FastifyInstance
+  handler: Prisma.TransactionClient | FastifyInstance
 ): Promise<string> {
+  const db = 'prisma' in handler ? handler.prisma : handler
+
   const today = new Date()
   const year = today.getFullYear()
   const month = String(today.getMonth() + 1).padStart(2, '0')
@@ -38,7 +40,7 @@ export async function generateDeliveryCode(
 
   const datePrefix = `DLV-${year}${month}${day}`
 
-  const countToday = await fastify.prisma.delivery.count({
+  const countToday = await db.delivery.count({
     where: {
       code: {
         startsWith: datePrefix

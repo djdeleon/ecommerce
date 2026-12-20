@@ -9,7 +9,6 @@ export async function handleLinehaulDispatch({
   const parcelsInContainers = fleetTransport.barcodes.flatMap(
     (mb) => mb.parcels
   )
-  console.log({ fleetTransport })
   if (!fleetTransport.linehaul) {
     throw new Error(`FleetTransport ${fleetTransport.id} has no linehaul`)
   }

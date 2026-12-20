@@ -306,7 +306,7 @@ describe('Container Barcode State Machine Matrix', () => {
       const desc = generateContainerBarcodeEventDescription({
         status: ContainerStatus.Full,
         totalParcels: 25,
-        totalWeight: 12500
+        totalWeightGrams: 12500
       })
       expect(desc).toBe(
         'Container barcode has reached capacity limit with 25 parcels (12500g) and is ready for sealing.'

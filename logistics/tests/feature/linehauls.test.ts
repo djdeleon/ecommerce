@@ -22,6 +22,8 @@ import { createContainerBarcode } from '#factory/containers.factory.js'
 import { createParcel } from '#factory'
 import { parcels } from '#modules/parcels/paths.js'
 import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
+import { generateLinehaulCode } from '#modules/linehaul/service.js'
+import { generateManifestCode } from '#modules/manifests/service.js'
 
 describe('Linehaul Domain', async () => {
   let app: FastifyInstance
@@ -66,7 +68,7 @@ describe('Linehaul Domain', async () => {
         data: {
           sectorId: selectedMarikinaSector.id,
           fleetTransportId: fleetTransport.id,
-          code: 'MNF-20261005-001',
+          code: await generateManifestCode(app),
           status: ManifestStatus.Scheduled
         }
       })
@@ -127,8 +129,9 @@ describe('Linehaul Domain', async () => {
       expect(selectedQueue.status).toBe(PhysicalVehicleStatus.Available)
       expect(selectedQueue.containers).toBeInstanceOf(Array)
       expect(selectedQueue.containers[0]).toBeDefined()
-      expect(selectedQueue.containers[0].totalWeight).toBeDefined()
-      expect(selectedQueue.containers[0].totalCbm).toBeDefined()
+      expect(selectedQueue.containers[0].totalWeightGrams).toBeDefined()
+      expect(selectedQueue.containers[0].totalVolumeCbm).toBeDefined()
+      expect(selectedQueue.containers[0].totalDeclaredValue).toBeDefined()
       expect(selectedQueue.containers[0].totalParcels).toBeDefined()
 
       expect(body.data.facility.id).toBe(marikina.id)
@@ -151,7 +154,11 @@ describe('Linehaul Domain', async () => {
 
       const containerBarcode = await createContainerBarcode(app, {
         containerId: container.id,
-        status: ContainerStatus.Sealed
+        status: ContainerStatus.Sealed,
+        totalWeightGrams: 5000,
+        totalVolumeCbm: 0.001,
+        totalParcels: 1,
+        totalDeclaredValue: 1
       })
 
       const scheduledTimeStr = new Date().toISOString()
@@ -159,8 +166,6 @@ describe('Linehaul Domain', async () => {
         networkLegId: networkLeg.id,
         courierId: null,
         vehicleId: selectedMarikinaVehicle.id,
-        currentWeightGrams: 4000,
-        currentVolumeCbm: 0.1,
         scheduledTime: scheduledTimeStr,
         containerBarcodeIds: [containerBarcode.id]
       }
@@ -178,8 +183,10 @@ describe('Linehaul Domain', async () => {
       expect(body.message).toBe('Linehaul created successfully.')
       expect(body.data.code).toMatch(/^LNH-\d{8}-\d{3}$/)
       expect(body.data.status).toBe(LinehaulStatus.Scheduled)
-      expect(body.data.totalContainerBarcodes).toBe(1)
-      expect(body.data.currentWeightGrams).toBe(4000)
+      expect(body.data.totalWeightGrams).toBe(5000)
+      expect(body.data.totalVolumeCbm).toBe(0.001)
+      expect(body.data.totalParcels).toBe(1)
+      expect(body.data.totalBarcodes).toBe(1)
 
       const dbLinehaul = await app.prisma.linehaul.findUnique({
         where: { code: body.data.code },
@@ -213,10 +220,10 @@ describe('Linehaul Domain', async () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
-          code: 'LNH-20261005-001',
+          code: await generateLinehaulCode(app),
           fleetTransportId: fleetTransport.id,
-          currentWeightGrams: 3000,
-          currentVolumeCbm: 0.08
+          totalWeightGrams: 3000,
+          totalVolumeCbm: 0.08
         }
       })
 
@@ -252,17 +259,17 @@ describe('Linehaul Domain', async () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
-          code: 'LNH-20261005-002',
+          code: await generateLinehaulCode(app),
           fleetTransportId: fleetTransport.id,
-          currentWeightGrams: 2000,
-          currentVolumeCbm: 0.05,
+          totalWeightGrams: 2000,
+          totalVolumeCbm: 0.05,
           status: LinehaulStatus.Scheduled
         }
       })
 
       const updatePayload = {
-        currentWeightGrams: 6000,
-        currentVolumeCbm: 0.12,
+        totalWeightGrams: 6000,
+        totalVolumeCbm: 0.12,
         status: LinehaulStatus.InTransit
       }
 
@@ -277,14 +284,14 @@ describe('Linehaul Domain', async () => {
 
       expect(response.statusCode).toBe(200)
       expect(body.message).toBe('Linehaul updated successfully.')
-      expect(body.data.currentWeightGrams).toBe(6000)
-      expect(body.data.currentVolumeCbm).toBe(0.12)
+      expect(body.data.totalWeightGrams).toBe(6000)
+      expect(body.data.totalVolumeCbm).toBe(0.12)
       expect(body.data.status).toBe(LinehaulStatus.InTransit)
 
       const dbLinehaul = await app.prisma.linehaul.findUnique({
         where: { code: linehaul.code }
       })
-      expect(dbLinehaul?.currentWeightGrams).toBe(6000)
+      expect(dbLinehaul?.totalWeightGrams).toBe(6000)
       expect(dbLinehaul?.status).toBe(LinehaulStatus.InTransit)
     })
 
@@ -301,10 +308,10 @@ describe('Linehaul Domain', async () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
-          code: 'LNH-20261005-003',
+          code: await generateLinehaulCode(app),
           fleetTransportId: fleetTransport.id,
-          currentWeightGrams: 5000,
-          currentVolumeCbm: 0.1
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.1
         }
       })
 
@@ -312,8 +319,8 @@ describe('Linehaul Domain', async () => {
         containerId: marikina.containers[0].id,
         status: ContainerStatus.Sealed,
         fleetTransportId: fleetTransport.id,
-        totalWeight: 5000,
-        totalCbm: 0.1
+        totalWeightGrams: 5000,
+        totalVolumeCbm: 0.1
       })
 
       const response = await app.inject({

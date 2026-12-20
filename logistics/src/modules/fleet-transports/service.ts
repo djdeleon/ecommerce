@@ -351,14 +351,15 @@ export async function createFleetTransport(
   return { fleetTransportTypes, couriers, vehicles, legs, containerBarcodes }
 }
 
-type PrismaClientOrTx = FastifyInstance | Prisma.TransactionClient
-
-export async function storeFleetTransport(client: PrismaClientOrTx, data: any) {
+export async function storeFleetTransport(
+  handler: FastifyInstance | Prisma.TransactionClient,
+  data: any
+) {
   const { containerBarcodeIds, ...scheduleData } = data
 
-  const prisma = 'prisma' in client ? client.prisma : client
+  const db = 'prisma' in handler ? handler.prisma : handler
 
-  return await prisma.$transaction(async (tx) => {
+  return await db.$transaction(async (tx) => {
     const fleetTransport = await tx.fleetTransport.create({
       data: { ...scheduleData },
       include: { facility: true, networkLeg: true }
@@ -605,6 +606,36 @@ export async function returnFleetTransport(
   })
 
   if (
+    fleetTransport.scheduledFor === FleetTransportType.Manifest &&
+    !fleetTransport.dispatchedAt
+  ) {
+    throw {
+      statusCode: 400,
+      message: "Cannot mark Manifest run as returned if it hasn't dispatched."
+    }
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
+    !fleetTransport.arrivedAt
+  ) {
+    throw {
+      statusCode: 400,
+      message: "Cannot mark Linehaul run as returned if it hasn't arrived."
+    }
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Delivery &&
+    !fleetTransport.dispatchedAt
+  ) {
+    throw {
+      statusCode: 400,
+      message: "Cannot mark Delivery run as returned if it hasn't dispatched."
+    }
+  }
+
+  if (
     !fleetTransport?.arrivedAt &&
     fleetTransport?.scheduledFor === FleetTransportType.Linehaul
   ) {
@@ -682,7 +713,11 @@ export async function offloadFleetTransport(
     }
   })
 
-  if (!fleetTransport?.dispatchedAt) {
+  if (
+    !fleetTransport?.dispatchedAt ||
+    (!fleetTransport.returnedAt &&
+      fleetTransport.scheduledFor === FleetTransportType.Manifest)
+  ) {
     throw {
       statusCode: 400,
       message: "Cannot offload a Fleet Transport that hasn't yet dispatched."
