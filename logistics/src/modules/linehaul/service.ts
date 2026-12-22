@@ -6,11 +6,11 @@ import {
   PhysicalVehicleStatus,
   VehicleType,
   ParcelStatus,
-  Prisma
+  Prisma,
+  UserRole
 } from '@prisma/client'
 import { StoreLinehaulBody, UpdateLinehaulBody } from './schema.js'
 import { storeFleetTransport } from '#modules/fleet-transports/service.js'
-import { createFacility } from '#factory'
 import { queueAllocatorLinehaul } from './utils/queue-allocator.js'
 import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
 
@@ -154,10 +154,6 @@ export async function indexLinehauls(
   fastify: FastifyInstance,
   facilityId: number
 ) {
-  await createFacility(fastify, {
-    parentId: facilityId
-  })
-
   const facilityRaw = await getFacilityWithGeo(fastify, facilityId)
 
   const sectorsRaw = await getFacilitySectorsWithGeo(fastify, facilityId)
@@ -247,7 +243,7 @@ export async function storeLinehaul(
   body: StoreLinehaulBody
 ) {
   const {
-    networkLegId,
+    connectedToFacilityId,
     courierId,
     vehicleId,
     scheduledTime,
@@ -256,12 +252,19 @@ export async function storeLinehaul(
 
   const sanitizedCourierId = !courierId || courierId === 0 ? null : courierId
 
+  const networkLeg = await fastify.prisma.networkLeg.findFirstOrThrow({
+    where: {
+      sourceFacilityId: facilityId,
+      destinationFacilityId: connectedToFacilityId
+    }
+  })
+
   const result = await fastify.prisma.$transaction(async (tx) => {
     const fleetTransport = await storeFleetTransport(tx, {
       facilityId,
       courierId: sanitizedCourierId,
       vehicleId,
-      networkLegId,
+      networkLegId: networkLeg.id,
       scheduledTime: new Date(scheduledTime),
       scheduledFor: FleetTransportType.Linehaul
     })
@@ -505,4 +508,71 @@ export async function deleteLinehaul(fastify: FastifyInstance, code: string) {
   })
 
   return true
+}
+
+export async function allocateLinehaul(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  const {
+    users: availableCouriers,
+    vehicles: availableVehicles,
+    connectedFacilities,
+    ...facilityData
+  } = await fastify.prisma.facility.findUniqueOrThrow({
+    where: { id: facilityId },
+    include: {
+      vehicles: {
+        where: {
+          status: PhysicalVehicleStatus.Available,
+          vehicleProfile: { type: { in: [VehicleType.Van, VehicleType.Truck] } }
+        }
+      },
+      users: {
+        where: { assignedFacilityId: facilityId, role: UserRole.Courier }
+      },
+      connectedFacilities: {
+        include: {
+          connectedToFacility: {
+            include: {
+              nextContainers: {
+                include: {
+                  barcodes: {
+                    where: { status: ContainerStatus.Sealed },
+                    include: { parcels: true }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
+  const constructedConnectedFacilities = []
+
+  for (const facility of connectedFacilities) {
+    const { connectedToFacility } = facility
+    const { nextContainers, ...connectedToFacilityData } = connectedToFacility
+    const containerBarcodes = []
+
+    for (const container of nextContainers) {
+      for (const containerBarcode of container.barcodes) {
+        containerBarcodes.push(containerBarcode)
+      }
+    }
+
+    constructedConnectedFacilities.push({
+      ...connectedToFacilityData,
+      containerBarcodes
+    })
+  }
+
+  return {
+    ...facilityData,
+    availableCouriers,
+    availableVehicles,
+    connectedFacilities: constructedConnectedFacilities
+  }
 }

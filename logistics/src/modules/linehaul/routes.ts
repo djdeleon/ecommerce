@@ -3,6 +3,7 @@ import { facilityGuard } from '#commons/middlewares/facility-guard.js'
 import { linehauls } from './paths.js'
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import {
+  allocateLinehaulHandler,
   deleteLinehaulHandler,
   indexLinehaulHandler,
   showLinehaulHandler,
@@ -45,5 +46,11 @@ export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
     linehauls.delete.url,
     { schema: DeleteLinehaulSchema, preHandler: [userAuth] },
     deleteLinehaulHandler
+  )
+
+  fastify.get(
+    linehauls.allocate,
+    { preHandler: [userAuth, facilityGuard] },
+    allocateLinehaulHandler
   )
 }

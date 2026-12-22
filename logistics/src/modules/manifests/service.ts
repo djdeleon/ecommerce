@@ -4,14 +4,19 @@ import {
   Prisma,
   ParcelStatus,
   PhysicalVehicleStatus,
-  VehicleType
+  VehicleType,
+  UserRole
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import {
   assertManifestTransition,
   generateManifestEventDescription
 } from './state-machine.js'
-import { CreateManifestBody, UpdateManifestBody } from './schema.js'
+import {
+  AllocateManifestBody,
+  CreateManifestBody,
+  UpdateManifestBody
+} from './schema.js'
 import { queueAllocatorManifest } from './utils/queue-allocator.js'
 import {
   calculateOsrmRoundtripRoute,
@@ -175,95 +180,95 @@ async function updateAndLogManifest(
 //   }
 // }
 
-export async function indexManifest(
-  fastify: FastifyInstance,
-  facilityId: number
-) {
-  const [facilityRaw]: any[] = await fastify.prisma.$queryRaw`
-    SELECT id, name, code, address, type, parent_id AS "parentId", ST_AsGeoJSON(location)::json AS location
-    FROM facilities WHERE id = ${facilityId}
-  `
+// export async function indexManifest(
+//   fastify: FastifyInstance,
+//   facilityId: number
+// ) {
+//   const [facilityRaw]: any[] = await fastify.prisma.$queryRaw`
+//     SELECT id, name, code, address, type, parent_id AS "parentId", ST_AsGeoJSON(location)::json AS location
+//     FROM facilities WHERE id = ${facilityId}
+//   `
 
-  const sectorsRaw: any[] = await fastify.prisma.$queryRaw`
-    SELECT id, code, facility_id AS "facilityId", ST_AsGeoJSON(zone)::json AS zone
-    FROM sectors WHERE facility_id = ${facilityId}
-  `
+//   const sectorsRaw: any[] = await fastify.prisma.$queryRaw`
+//     SELECT id, code, facility_id AS "facilityId", ST_AsGeoJSON(zone)::json AS zone
+//     FROM sectors WHERE facility_id = ${facilityId}
+//   `
 
-  const facility = { ...facilityRaw, sectors: sectorsRaw }
-  const sectorIds = sectorsRaw.map((s) => s.id)
+//   const facility = { ...facilityRaw, sectors: sectorsRaw }
+//   const sectorIds = sectorsRaw.map((s) => s.id)
 
-  if (sectorIds.length === 0) {
-    return {
-      facility,
-      availableVehicles: [],
-      queue: [],
-      pendingParcels: []
-    }
-  }
+//   if (sectorIds.length === 0) {
+//     return {
+//       facility,
+//       availableVehicles: [],
+//       queue: [],
+//       pendingParcels: []
+//     }
+//   }
 
-  // Fetch available physical vehicles sorted by capacity (smallest first or largest first based on strategy)
-  const physicalVehicles = await fastify.prisma.physicalVehicle.findMany({
-    where: {
-      assignedFacilityId: facilityId,
-      status: PhysicalVehicleStatus.Available,
-      vehicleProfile: {
-        type: VehicleType.Van
-      }
-    },
-    include: { vehicleProfile: true }
-  })
+//   // Fetch available physical vehicles sorted by capacity (smallest first or largest first based on strategy)
+//   const physicalVehicles = await fastify.prisma.physicalVehicle.findMany({
+//     where: {
+//       assignedFacilityId: facilityId,
+//       status: PhysicalVehicleStatus.Available,
+//       vehicleProfile: {
+//         type: VehicleType.Van
+//       }
+//     },
+//     include: { vehicleProfile: true }
+//   })
 
-  // Sort vehicles by capacity ascending so smaller vehicles are utilized first if appropriate
-  physicalVehicles.sort(
-    (a, b) =>
-      a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
-  )
+//   // Sort vehicles by capacity ascending so smaller vehicles are utilized first if appropriate
+//   physicalVehicles.sort(
+//     (a, b) =>
+//       a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
+//   )
 
-  // Fetch all eligible ReadyForPickup parcels across these sectors, prioritized by FIFO (created_at ASC)
-  const eligibleParcelsRaw: any[] = await fastify.prisma.$queryRaw`
-    SELECT 
-      p.id,
-      p.tracking_number AS "trackingNumber",
-      p.origin_sector_id AS "originSectorId",
-      p.weight_grams AS "weightGrams",
-      p.calculated_cbm AS "calculatedCbm",
-      p.declared_value AS "declaredValue",
-      p.status,
-      p.created_at AS "createdAt",
-      s.name AS "storeName",
-      ST_AsGeoJSON(s.location)::json AS "location"
-    FROM parcels p
-    JOIN stores s ON p.store_id = s.id
-    WHERE p.status = 'ready_for_pickup'::parcel_status
-      AND p.current_facility_id IS NULL
-      AND p.origin_sector_id = ANY(${sectorIds})
-      AND p.manifest_id IS NULL
-    ORDER BY p.origin_sector_id ASC, p.created_at ASC
-  `
+//   // Fetch all eligible ReadyForPickup parcels across these sectors, prioritized by FIFO (created_at ASC)
+//   const eligibleParcelsRaw: any[] = await fastify.prisma.$queryRaw`
+//     SELECT
+//       p.id,
+//       p.tracking_number AS "trackingNumber",
+//       p.origin_sector_id AS "originSectorId",
+//       p.weight_grams AS "weightGrams",
+//       p.calculated_cbm AS "calculatedCbm",
+//       p.declared_value AS "declaredValue",
+//       p.status,
+//       p.created_at AS "createdAt",
+//       s.name AS "storeName",
+//       ST_AsGeoJSON(s.location)::json AS "location"
+//     FROM parcels p
+//     JOIN stores s ON p.store_id = s.id
+//     WHERE p.status = 'ready_for_pickup'::parcel_status
+//       AND p.current_facility_id IS NULL
+//       AND p.origin_sector_id = ANY(${sectorIds})
+//       AND p.manifest_id IS NULL
+//     ORDER BY p.origin_sector_id ASC, p.created_at ASC
+//   `
 
-  // Group parcels by sector
-  const parcelsBySector: Record<number, any[]> = {}
-  eligibleParcelsRaw.forEach((p) => {
-    if (!parcelsBySector[p.originSectorId]) {
-      parcelsBySector[p.originSectorId] = []
-    }
-    parcelsBySector[p.originSectorId].push(p)
-  })
+//   // Group parcels by sector
+//   const parcelsBySector: Record<number, any[]> = {}
+//   eligibleParcelsRaw.forEach((p) => {
+//     if (!parcelsBySector[p.originSectorId]) {
+//       parcelsBySector[p.originSectorId] = []
+//     }
+//     parcelsBySector[p.originSectorId].push(p)
+//   })
 
-  const queue = queueAllocatorManifest(parcelsBySector, physicalVehicles)
+//   const queue = queueAllocatorManifest(parcelsBySector, physicalVehicles)
 
-  const pendingParcels = eligibleParcelsRaw.map((p) => ({
-    ...p,
-    location: p.location?.coordinates || null
-  }))
+//   const pendingParcels = eligibleParcelsRaw.map((p) => ({
+//     ...p,
+//     location: p.location?.coordinates || null
+//   }))
 
-  return {
-    facility,
-    availableVehicles: physicalVehicles,
-    queue,
-    pendingParcels
-  }
-}
+//   return {
+//     facility,
+//     availableVehicles: physicalVehicles,
+//     queue,
+//     pendingParcels
+//   }
+// }
 
 // export async function storeManifest(
 //   fastify: FastifyInstance,
@@ -433,6 +438,130 @@ export async function indexManifest(
 //     totalCbm: result.manifest.totalCbm
 //   }
 // }
+
+export interface FacilitySectorParcelResult {
+  facility: {
+    id: number
+    name: string
+    code: string
+    address: string
+    type: string
+    parentId: number | null
+    location: object
+  }
+  sectors: Array<{
+    id: number
+    code: string
+    parcels: Array<{
+      id: number
+      trackingNumber: string
+      status: string
+      location: object
+    }>
+  }>
+}
+
+export async function getFacilityWithSectorsAndParcels(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  const [result] = await fastify.prisma.$queryRaw<
+    Array<FacilitySectorParcelResult>
+  >`
+    SELECT 
+      json_build_object(
+        'id', f.id,
+        'name', f.name,
+        'code', f.code,
+        'address', f.address,
+        'type', f.type,
+        'parentId', f.parent_id,
+        'location', ST_AsGeoJSON(f.location)::json
+      ) AS facility,
+      COALESCE(
+        json_agg(
+          json_build_object(
+            'id', s.id,
+            'code', s.code,
+            'parcels', COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', p.id,
+                    'trackingNumber', p.tracking_number,
+                    'status', CASE p.status::text
+                      WHEN 'ready_for_pickup' THEN 'ReadyForPickup'
+                      ELSE p.status::text
+                    END,
+                    'location', ST_AsGeoJSON(p.recipient_location)::json
+                  )
+                )
+                FROM parcels p
+                WHERE p.origin_sector_id = s.id
+              ),
+              '[]'
+            )
+          )
+        ) FILTER (WHERE s.id IS NOT NULL),
+        '[]'
+      ) AS sectors
+    FROM facilities f
+    LEFT JOIN sectors s ON f.id = s.facility_id
+    WHERE f.id = ${facilityId}
+    GROUP BY f.id, f.name, f.code, f.address, f.type, f.parent_id, f.location
+  `
+
+  return result || null
+}
+
+export async function indexManifest(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  const facility = await getFacilityWithSectorsAndParcels(fastify, facilityId)
+
+  if (!facility) {
+    throw new Error(`Facility with ID ${facilityId} not found.`)
+  }
+
+  const sectorIds = facility.sectors.map((s) => s.id)
+
+  const manifests = await fastify.prisma.manifest.findMany({
+    where: { sectorId: { in: sectorIds } }
+  })
+
+  return {
+    facility,
+    manifests
+  }
+}
+
+export async function createManifest(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  const facility = await fastify.prisma.facility.findUniqueOrThrow({
+    where: { id: facilityId },
+    include: {
+      sectors: true,
+      vehicles: {
+        where: {
+          status: PhysicalVehicleStatus.Available,
+          vehicleProfile: { type: VehicleType.Motorcycle }
+        }
+      },
+      users: {
+        where: { assignedFacilityId: facilityId, role: UserRole.Courier }
+      }
+    }
+  })
+
+  return {
+    sectors: facility.sectors,
+    availableMotorcycles: facility.vehicles,
+    availableCouriers: facility.users
+  }
+}
 
 export async function storeManifest(
   fastify: FastifyInstance,
@@ -746,5 +875,71 @@ export async function cancelManifest(fastify: FastifyInstance, code: string) {
     }
 
     return updatedManifest
+  })
+}
+
+export async function allocateManifest(
+  fastify: FastifyInstance,
+  facilityId: number,
+  body: AllocateManifestBody
+) {
+  const { sectorId, vehicleId } = body
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    const sectorParcels = await tx.sector.findUniqueOrThrow({
+      where: { id: sectorId, facilityId },
+      include: { originParcels: true }
+    })
+    const { originParcels, ...sector } = sectorParcels
+
+    const motorcycle = await tx.physicalVehicle.findUniqueOrThrow({
+      where: { id: vehicleId, assignedFacilityId: facilityId },
+      include: { vehicleProfile: true }
+    })
+
+    const {
+      totalWeightGrams,
+      totalVolumeCbm,
+      totalDeclaredValue,
+      totalParcels,
+      allocatedParcels
+    } = queueAllocatorManifest(originParcels, motorcycle)
+
+    const maxWeight = motorcycle.vehicleProfile.maxWeightCapacityG
+    const maxVolume =
+      motorcycle.vehicleProfile.maxUsableVolumeCbm *
+      (motorcycle.vehicleProfile.allocationVolumeTarget ?? 1.0)
+
+    const weightPercentage = (totalWeightGrams / maxWeight) * 100
+    const volumePercentage = (totalVolumeCbm / maxVolume) * 100
+    const maxPercentage = Math.max(weightPercentage, volumePercentage)
+
+    let thresholdStatus: 'PARTIAL' | 'FULL' = 'PARTIAL'
+    if (maxPercentage >= 100) {
+      thresholdStatus = 'FULL'
+    } else if (maxPercentage >= 85) {
+      thresholdStatus = 'PARTIAL' // or close to full
+    }
+
+    const totalWeightKg = totalWeightGrams / 1000
+    const totalMaxWeightKg = maxWeight / 1000
+
+    const displayBar = `${totalWeightKg.toLocaleString()}kg / ${totalMaxWeightKg.toLocaleString()}kg (${maxPercentage.toFixed(1)}%)`
+
+    return {
+      status: thresholdStatus,
+      metrics: {
+        totalWeightGrams,
+        maxWeightCapacityG: maxWeight,
+        currentCbm: Number(totalVolumeCbm.toFixed(4)),
+        maxCbm: Number(maxVolume.toFixed(4)),
+        utilizationPercentage: Number(maxPercentage.toFixed(1))
+      },
+      sector,
+      totalParcels,
+      totalDeclaredValue,
+      displayBar,
+      parcels: allocatedParcels
+    }
   })
 }

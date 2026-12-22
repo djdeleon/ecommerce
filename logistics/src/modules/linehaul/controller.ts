@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import {
+  allocateLinehaul,
   deleteLinehaul,
   indexLinehauls,
   showLinehaul,
@@ -73,5 +74,18 @@ export async function deleteLinehaulHandler(
 
   return reply.code(200).send({
     message: 'Linehaul deleted successfully.'
+  })
+}
+
+export async function allocateLinehaulHandler(
+  request: FastifyRequest,
+  reply: FastifyReply
+) {
+  return reply.code(200).send({
+    message: 'Linehauls allocation retrieved successfully.',
+    data: await allocateLinehaul(
+      request.server,
+      request.user.assignedFacilityId!
+    )
   })
 }

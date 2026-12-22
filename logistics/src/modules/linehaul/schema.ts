@@ -21,7 +21,7 @@ export const LinehaulSchema = Type.Object({
 
 // --- Store ---
 export const StoreLinehaulBodySchema = Type.Object({
-  networkLegId: PositiveIntId,
+  connectedToFacilityId: PositiveIntId,
   courierId: Type.Optional(Type.Integer({ minimum: 0 })),
   vehicleId: PositiveIntId,
   scheduledTime: Type.String({ format: 'date-time' }),

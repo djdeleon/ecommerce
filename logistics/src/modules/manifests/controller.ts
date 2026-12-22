@@ -7,9 +7,12 @@ import {
   deleteManifest,
   indexManifest,
   showManifest,
-  updateManifest
+  updateManifest,
+  allocateManifest,
+  createManifest
 } from './service.js'
 import {
+  AllocateManifestBody,
   CreateManifestBody,
   ManifestParams,
   UpdateManifestBody
@@ -22,6 +25,16 @@ export async function indexManifestHandler(
   return reply.status(200).send({
     message: 'Manifests retrieved successfully.',
     data: await indexManifest(request.server, request.user.assignedFacilityId)
+  })
+}
+
+export async function createManifestHandler(
+  request: FastifyRequest,
+  reply: FastifyReply
+) {
+  return reply.code(200).send({
+    message: 'Manifest options retrieved successfully.',
+    data: await createManifest(request.server, request.user.assignedFacilityId)
   })
 }
 
@@ -101,5 +114,19 @@ export async function deleteManifestHandler(
 
   return reply.status(200).send({
     message: 'Manifest deleted successfully.'
+  })
+}
+
+export async function allocateManifestHandler(
+  request: FastifyRequest<{ Body: AllocateManifestBody }>,
+  reply: FastifyReply
+) {
+  return reply.code(201).send({
+    message: 'Manifest allocated successfully.',
+    data: await allocateManifest(
+      request.server,
+      request.user.assignedFacilityId,
+      request.body
+    )
   })
 }

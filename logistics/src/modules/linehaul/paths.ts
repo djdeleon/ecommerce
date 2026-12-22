@@ -11,5 +11,6 @@ export const linehauls = {
   store: '/api/v1/linehauls',
   show: createPath('/api/v1/linehauls/:code'),
   update: createPath('/api/v1/linehauls/:code'),
-  delete: createPath('/api/v1/linehauls/:code')
+  delete: createPath('/api/v1/linehauls/:code'),
+  allocate: '/api/v1/linehauls/allocate'
 } as const

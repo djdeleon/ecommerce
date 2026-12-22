@@ -1,4 +1,5 @@
 import {
+  AllocateManifestSchema,
   CreateManifestSchema,
   ManifestRouteParamsSchema,
   UpdateManifestSchema
@@ -13,7 +14,9 @@ import {
   deleteManifestHandler,
   indexManifestHandler,
   showManifestHandler,
-  updateManifestHandler
+  updateManifestHandler,
+  allocateManifestHandler,
+  createManifestHandler
 } from './controller.js'
 import { facilityGuard } from '#commons/middlewares/facility-guard.js'
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
@@ -23,6 +26,12 @@ export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
     manifests.index,
     { preHandler: [userAuth, facilityGuard] },
     indexManifestHandler
+  )
+
+  fastify.get(
+    manifests.create,
+    { preHandler: [userAuth, facilityGuard] },
+    createManifestHandler
   )
 
   fastify.post(
@@ -86,5 +95,11 @@ export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
       preHandler: [userAuth, facilityGuard]
     },
     deleteManifestHandler
+  )
+
+  fastify.post(
+    manifests.allocate,
+    { schema: AllocateManifestSchema, preHandler: [userAuth, facilityGuard] },
+    allocateManifestHandler
   )
 }

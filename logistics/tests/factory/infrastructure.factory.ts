@@ -27,7 +27,7 @@ export interface LocalBranchFacilityData extends Facility {
   localBranchSector: SectorWithBarangays
   vehicles: PhysicalVehicle[]
   couriers: User[]
-  containers: Container[]
+  containersForManila: Container[]
 }
 
 export interface MegaGatewayFacilityData extends Facility {
@@ -36,6 +36,11 @@ export interface MegaGatewayFacilityData extends Facility {
   vehicles: PhysicalVehicle[]
   couriers: User[]
   megaGatewaySectorContainer: Container
+  facilityContainers: Container[]
+}
+
+export interface DistributionCenterFacilityData extends Facility {
+  distributionCenterToken: string
 }
 
 /**
@@ -65,6 +70,85 @@ export async function infrastructureMarMnl(fastify: FastifyInstance) {
       megaGatewaySectorContainer
     } as MegaGatewayFacilityData,
     networkLegRoute
+  }
+}
+
+/**
+ * MNL (Operating Branch)
+ * Connected Facilities: PAR and MAR
+ */
+export async function infrastructureMnlParMar(fastify: FastifyInstance) {
+  const {
+    megaGatewayToken,
+    megaGatewayData,
+    megaGatewaySector,
+    megaGatewaySectorContainer
+  } = await megaGatewayFacility(fastify)
+  const { localBranchToken, localBranchData, localBranchSector } =
+    await localBranchFacility(fastify, megaGatewayData.id)
+
+  const { distributionCenter } = await distributionCenterFacility(
+    fastify,
+    megaGatewayData.id
+  )
+
+  /**
+   * Mega Gateway Facility to Facility Containers
+   */
+  const containerProfile = await createContainerProfile(fastify, {
+    brand: 'Partners Brand',
+    type: 'Gaylord Box',
+    variant: 'Single-Wall Corrugated (GL484048)',
+    maxWeightGrams: 150000, // 150 kg realistic limit
+    maxVolumeCbm: 1.51, // ~1.51 CBM internal volume
+    lengthCm: 121.9, // 48 inches
+    widthCm: 101.6, // 40 inches
+    heightCm: 121.9 // 48 inches
+  })
+  // 2 Physical Containers for Manila to Marikina Linehaul
+  for (let i = 1; i <= 2; i++) {
+    await app.prisma.container.create({
+      data: {
+        profileId: containerProfile.id,
+        currentFacilityId: megaGatewayData.id,
+        nextFacilityId: localBranchData.id
+      }
+    })
+  }
+  // 2 Physical Containers for Manila to Parañaque Linehaul
+  for (let i = 1; i <= 2; i++) {
+    await app.prisma.container.create({
+      data: {
+        profileId: containerProfile.id,
+        currentFacilityId: megaGatewayData.id,
+        nextFacilityId: distributionCenter.id
+      }
+    })
+  }
+
+  const facilityContainers = await fastify.prisma.container.findMany({
+    where: { currentFacilityId: megaGatewayData.id }
+  })
+
+  const networkLegRoute = await fastify.prisma.networkLeg.findFirstOrThrow()
+
+  return {
+    marikinaFacility: {
+      ...localBranchData,
+      localBranchToken,
+      localBranchSector
+    } as LocalBranchFacilityData,
+    manilaFacility: {
+      ...megaGatewayData,
+      megaGatewayToken,
+      megaGatewaySector,
+      megaGatewaySectorContainer,
+      facilityContainers
+    } as MegaGatewayFacilityData,
+    networkLegRoute,
+    paranaqueFacility: {
+      ...distributionCenter
+    } as DistributionCenterFacilityData
   }
 }
 
@@ -131,6 +215,46 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
     where: { id: s01.id },
     include: { barangays: true }
   })
+
+  // 4 Vans
+  const profile = await fastify.prisma.vehicleProfile.create({
+    data: {
+      brand: 'Mitsubishi',
+      modelName: 'L300',
+      variant: 'Aluminum Van',
+      maxWeightCapacityG: 1000000,
+      maxUsableVolumeCbm: 3.3,
+      allocationVolumeTarget: 0.75,
+      lengthMm: 4200,
+      widthMm: 1700,
+      heightMm: 1900,
+      type: VehicleType.Van
+    }
+  })
+
+  for (let i = 1; i <= 4; i++) {
+    const van = await fastify.prisma.physicalVehicle.create({
+      data: {
+        vehicleProfileId: profile.id,
+        assignedFacilityId: megaGateway.id,
+        status: PhysicalVehicleStatus.Available,
+        plateNumber: `MNL-00${i}`
+      }
+    })
+    await fastify.prisma.physicalVehicleLog.create({
+      data: {
+        physicalVehicleId: van.id,
+        status: PhysicalVehicleStatus.Available
+      }
+    })
+
+    await createCourier(fastify, {
+      userOverrides: {
+        assignedFacilityId: megaGateway.id
+      },
+      currentFacilityId: megaGateway.id
+    })
+  }
 
   // 2 Motorcycles
   const mcProfile = await fastify.prisma.vehicleProfile.create({
@@ -312,6 +436,23 @@ export async function localBranchFacility(
     }
   })
 
+  await createNetworkLeg(fastify, {
+    sourceFacilityId: parentId,
+    destinationFacilityId: localBranch.id,
+    laneCode: 'LEG-MNL-MAR',
+    distanceMtr: 10000,
+    vehicleProfile: VehicleType.Truck,
+    baseTransitDuration: 3600,
+    mode: TransitMode.LandShuttle,
+    route: {
+      type: 'LineString',
+      coordinates: [
+        [120, 14],
+        [121, 15]
+      ]
+    }
+  })
+
   // 4 Vans
   const profile = await fastify.prisma.vehicleProfile.create({
     data: {
@@ -411,16 +552,33 @@ export async function localBranchFacility(
     heightCm: 121.9 // 48 inches
   })
 
-  await app.prisma.container.create({
+  // 2 Physical Containers for Marikina to Manila Linehaul
+  for (let i = 1; i <= 2; i++) {
+    await app.prisma.container.create({
+      data: {
+        profileId: containerProfile.id,
+        currentFacilityId: localBranch.id,
+        nextFacilityId: parentId
+      }
+    })
+  }
+
+  await fastify.prisma.connectedFacility.create({
     data: {
-      profileId: containerProfile.id,
-      currentFacilityId: localBranch.id,
-      nextFacilityId: parentId
+      facilityId: localBranch.id,
+      connectedToFacilityId: parentId
+    }
+  })
+  // reverse
+  await fastify.prisma.connectedFacility.create({
+    data: {
+      facilityId: parentId,
+      connectedToFacilityId: localBranch.id
     }
   })
 
-  const containers = await fastify.prisma.container.findMany({
-    where: { currentFacilityId: localBranch.id },
+  const containersForManila = await fastify.prisma.container.findMany({
+    where: { currentFacilityId: localBranch.id, nextFacilityId: parentId },
     include: { profile: true }
   })
 
@@ -428,7 +586,7 @@ export async function localBranchFacility(
     ...localBranch,
     vehicles,
     couriers,
-    containers
+    containersForManila
   }
 
   return {
@@ -440,7 +598,7 @@ export async function localBranchFacility(
 
 async function distributionCenterFacility(
   fastify: FastifyInstance,
-  parentId: number | null
+  parentId: number
 ) {
   const distributionCenter = await createFacility(fastify, {
     name: 'Parañaque DC',
@@ -517,11 +675,25 @@ async function distributionCenterFacility(
       vehicleProfileId: megaGatewayProfile.id,
       assignedFacilityId: distributionCenter.id,
       status: PhysicalVehicleStatus.Available,
-      plateNumber: 'MNL-001'
+      plateNumber: 'PAR-001'
     }
   })
 
   await createCourier(fastify, { currentFacilityId: distributionCenter.id })
+
+  await fastify.prisma.connectedFacility.create({
+    data: {
+      facilityId: distributionCenter.id,
+      connectedToFacilityId: parentId
+    }
+  })
+  // reverse
+  await fastify.prisma.connectedFacility.create({
+    data: {
+      facilityId: parentId,
+      connectedToFacilityId: distributionCenter.id
+    }
+  })
 
   return {
     token,

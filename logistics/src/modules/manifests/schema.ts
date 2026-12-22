@@ -36,6 +36,16 @@ export const UpdateManifestSchema = {
   body: UpdateManifestBodySchema
 }
 
+// --- Allocate ---
+export const AllocateManifestBodySchema = Type.Object({
+  sectorId: Type.Integer({ minimum: 1 }),
+  vehicleId: Type.Integer({ minimum: 1 })
+})
+export const AllocateManifestSchema = {
+  body: AllocateManifestBodySchema
+}
+
 export type CreateManifestBody = Static<typeof CreateManifestBodySchema>
 export type ManifestParams = Static<typeof ManifestParamsSchema>
 export type UpdateManifestBody = Static<typeof UpdateManifestBodySchema>
+export type AllocateManifestBody = Static<typeof AllocateManifestBodySchema>

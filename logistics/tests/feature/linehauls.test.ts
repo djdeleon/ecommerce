@@ -10,11 +10,13 @@ import {
   Sector,
   User,
   ParcelStatus,
-  ManifestStatus
+  ManifestStatus,
+  Container
 } from '@prisma/client'
 import { linehauls } from '#modules/linehaul/paths.js'
 import {
-  infrastructureMarMnl,
+  DistributionCenterFacilityData,
+  infrastructureMnlParMar,
   LocalBranchFacilityData,
   MegaGatewayFacilityData
 } from '#factory/infrastructure.factory.js'
@@ -28,36 +30,76 @@ import { generateManifestCode } from '#modules/manifests/service.js'
 describe('Linehaul Domain', async () => {
   let app: FastifyInstance
   let marikina: LocalBranchFacilityData
-  let selectedMarikinaSector: Sector
-  let selectedMarikinaCourier: User
-  let selectedMarikinaVehicle: PhysicalVehicle
+  let selectedManilaSector: Sector
+  let selectedManilaCourier: User
+  let selectedManilaVehicle: PhysicalVehicle
+  let selectedManilaContainerForMarikina: Container
   let networkLeg: NetworkLeg
   let manila: MegaGatewayFacilityData
+  let paranaque: DistributionCenterFacilityData
   let headers: Record<string, string> = {}
 
   beforeEach(async () => {
     app = globalThis.app
 
-    const { originFacility, destinationFacility, networkLegRoute } =
-      await infrastructureMarMnl(app)
+    const {
+      manilaFacility,
+      marikinaFacility,
+      paranaqueFacility,
+      networkLegRoute
+    } = await infrastructureMnlParMar(app)
 
-    marikina = originFacility
-    selectedMarikinaSector = originFacility.localBranchSector
-    selectedMarikinaVehicle = originFacility.vehicles[0]
-    selectedMarikinaCourier = originFacility.couriers[0]
+    manila = manilaFacility
+    selectedManilaVehicle = manilaFacility.vehicles[0]
+    selectedManilaCourier = manilaFacility.couriers[0]
+    selectedManilaSector = manilaFacility.megaGatewaySector
     networkLeg = networkLegRoute
 
-    manila = destinationFacility
-    headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
+    marikina = marikinaFacility
+    paranaque = paranaqueFacility
+    headers = { authorization: `Bearer ${manilaFacility.megaGatewayToken}` }
+
+    const manilaContainersForMarikina = await app.prisma.container.findMany({
+      where: { currentFacilityId: manila.id, nextFacilityId: marikina.id },
+      include: { barcodes: { where: { status: ContainerStatus.Sealed } } }
+    })
+    selectedManilaContainerForMarikina = manilaContainersForMarikina[0]
   })
 
   describe('Linehaul Domain - Module Management', () => {
+    /**
+     * UI Frontend Index Page
+     *
+     * Ths time we are not going to allocate parcels, rather Container Barcodes, because parcels are linked to the Container Barcodes.
+     *
+     * 1st Component
+     * - Allocate Containers (modal button)
+     * - - We are going to let the manager manually selects container barcodes.
+     * - - - the Linehaul options form:
+     * - - - - Connected Facilities, Available Vans/Trucks, Available Couriers, Sealed Container Barcodes
+     * - - - - - since all data are available to the UI, we are going to make this full interactive on the UI side
+     * - - - - - - what I mean by this is,
+     *            - When the manager clicks the `Allocate Containers`,
+     *             - There is a selected Connected Facility, selected Container Barcodes, selected Vechile, selected Courier by default
+     *               - and manager can manually add container Barcodes, change the sector, and watch how the Threshold Capacity increases.
+     * - this means no need to have Create endpoint for the Form.
+     * - - once the manager is satisfied with the configuration of the Allocate Containers, the Manager can simply hit on the button 'Create Linehaul'
+     * - Okay, this is clear, but what about the endpoints? I am concerned about this because of the retrieval of facility data (sectors, container barcodes, ...)
+     * - - when the 'Allocate Containers' is selected, it will hit the Allocate Endpoint.
+     * - - - eager loading fits to this, let's just make the manager wait for a while so the UI is smooth when the manager plays around with it.
+     * - I made an overlook, when it comes to Linehaul, we are not dealing with Sectors, rather, Connected Facilities.
+     *
+     * For the Store Endpoint
+     * - No need to pass networkLegId
+     * - - We are going to pass the connectedToFacilityId instead, and we can simply do a ping to the DB.
+     *
+     */
     test('GET /linehauls (Index): returns facility, network legs, available vehicles, pending master bags, and linehauls', async () => {
       const fleetTransport = await app.prisma.fleetTransport.create({
         data: {
-          facilityId: marikina.id,
-          courierId: selectedMarikinaCourier.id,
-          vehicleId: selectedMarikinaVehicle.id,
+          facilityId: manila.id,
+          courierId: selectedManilaCourier.id,
+          vehicleId: selectedManilaVehicle.id,
           networkLegId: networkLeg.id,
           scheduledFor: FleetTransportType.Manifest,
           scheduledTime: new Date().toISOString()
@@ -66,22 +108,20 @@ describe('Linehaul Domain', async () => {
 
       const manifest = await app.prisma.manifest.create({
         data: {
-          sectorId: selectedMarikinaSector.id,
+          sectorId: selectedManilaSector.id,
           fleetTransportId: fleetTransport.id,
           code: await generateManifestCode(app),
           status: ManifestStatus.Scheduled
         }
       })
 
-      const container = marikina.containers[0]
-
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: container.id
+        containerId: selectedManilaContainerForMarikina.id
       })
 
       const parcelA = await createParcel(app, {
-        originFacilityId: marikina.id,
-        currentFacilityId: marikina.id,
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
         destinationFacilityId: manila.id,
         status: ParcelStatus.Offloaded,
         weightGrams: 2000,
@@ -134,8 +174,8 @@ describe('Linehaul Domain', async () => {
       expect(selectedQueue.containers[0].totalDeclaredValue).toBeDefined()
       expect(selectedQueue.containers[0].totalParcels).toBeDefined()
 
-      expect(body.data.facility.id).toBe(marikina.id)
-      expect(body.data.facility.code).toBe(marikina.code)
+      expect(body.data.facility.id).toBe(manila.id)
+      expect(body.data.facility.code).toBe(manila.code)
 
       expect(body.data.availableVehicles).toHaveLength(4)
       expect(body.data.availableVehicles[0].status).toBe(
@@ -149,11 +189,262 @@ describe('Linehaul Domain', async () => {
       )
     })
 
-    test('POST /linehauls (Store): successfully creates a linehaul, schedules transport, and links master bags', async () => {
-      const container = marikina.containers[0]
+    test('GET /linehauls/allocate (allocate)', async () => {
+      const manilaContainersForMarikina = await app.prisma.container.findMany({
+        where: { currentFacilityId: manila.id, nextFacilityId: marikina.id },
+        include: { barcodes: { where: { status: ContainerStatus.Sealed } } }
+      })
+      const manilaContainerForMarikinaA = manilaContainersForMarikina[0]
+      const manilaContainerForMarikinaB = manilaContainersForMarikina[1]
 
+      const manilaContainersForParanaque = await app.prisma.container.findMany({
+        where: { currentFacilityId: manila.id, nextFacilityId: paranaque.id },
+        include: { barcodes: { where: { status: ContainerStatus.Sealed } } }
+      })
+      const manilaContainerForParanaqueA = manilaContainersForParanaque[0]
+      const manilaContainerForParanaqueB = manilaContainersForParanaque[1]
+
+      const manilaContainerForMarikinaABarcodeA = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForMarikinaA.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaABarcodeA.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaABarcodeA.id
+      })
+      const manilaContainerForMarikinaABarcodeB = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForMarikinaA.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaABarcodeB.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaABarcodeB.id
+      })
+
+      const manilaContainerForMarikinaBBarcodeA = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForMarikinaB.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaBBarcodeA.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaBBarcodeA.id
+      })
+      const manilaContainerForMarikinaBBarcodeB = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForMarikinaB.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaBBarcodeB.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: marikina.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForMarikinaBBarcodeB.id
+      })
+
+      const manilaContainerForParanaqueABarcodeA = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForParanaqueA.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueABarcodeA.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueABarcodeA.id
+      })
+      const manilaContainerForParanaqueABarcodeB = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForParanaqueA.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueABarcodeB.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueABarcodeB.id
+      })
+
+      const manilaContainerForParanaqueBBarcodeA = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForParanaqueB.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueBBarcodeA.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueBBarcodeA.id
+      })
+      const manilaContainerForParanaqueBBarcodeB = await createContainerBarcode(
+        app,
+        {
+          containerId: manilaContainerForParanaqueB.id,
+          status: ContainerStatus.Sealed,
+          totalWeightGrams: 5000,
+          totalVolumeCbm: 0.001,
+          totalParcels: 1,
+          totalDeclaredValue: 1
+        }
+      )
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueBBarcodeB.id
+      })
+      await createParcel(app, {
+        originFacilityId: manila.id,
+        currentFacilityId: manila.id,
+        destinationFacilityId: paranaque.id,
+        status: ParcelStatus.Bagged,
+        containerBarcodeId: manilaContainerForParanaqueBBarcodeB.id
+      })
+
+      const response = await app.inject({
+        method: 'GET',
+        url: linehauls.allocate,
+        headers
+      })
+      const body = response.json()
+
+      expect(response.statusCode).toBe(200)
+      expect(body.message).toBe('Linehauls allocation retrieved successfully.')
+
+      const facility = body.data
+      expect(facility).toBeDefined()
+
+      const availableCouriers = facility.availableCouriers
+      expect(availableCouriers).toBeDefined()
+
+      const availableVehicles = facility.availableVehicles
+      expect(availableVehicles).toBeDefined()
+
+      const connectedFacilities = facility.connectedFacilities
+      expect(connectedFacilities).toHaveLength(2)
+      const facilityMarikina = connectedFacilities[0]
+      expect(facilityMarikina.id).toBe(marikina.id)
+      expect(facilityMarikina.containerBarcodes).toHaveLength(4)
+      facilityMarikina.containerBarcodes.forEach((barcode: any) => {
+        expect(barcode.status).toBe(ContainerStatus.Sealed)
+        expect(barcode.parcels).toHaveLength(2)
+      })
+
+      const facilityParanaque = connectedFacilities[1]
+      expect(facilityParanaque.id).toBe(paranaque.id)
+      expect(facilityParanaque.containerBarcodes).toHaveLength(4)
+    })
+
+    test('POST /linehauls (Store): successfully creates a linehaul, schedules transport, and links master bags', async () => {
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: container.id,
+        containerId: selectedManilaContainerForMarikina.id,
         status: ContainerStatus.Sealed,
         totalWeightGrams: 5000,
         totalVolumeCbm: 0.001,
@@ -161,12 +452,11 @@ describe('Linehaul Domain', async () => {
         totalDeclaredValue: 1
       })
 
-      const scheduledTimeStr = new Date().toISOString()
       const payload = {
-        networkLegId: networkLeg.id,
-        courierId: null,
-        vehicleId: selectedMarikinaVehicle.id,
-        scheduledTime: scheduledTimeStr,
+        connectedToFacilityId: marikina.id,
+        courierId: selectedManilaCourier.id,
+        vehicleId: selectedManilaVehicle.id,
+        scheduledTime: new Date().toISOString(),
         containerBarcodeIds: [containerBarcode.id]
       }
 
@@ -201,17 +491,15 @@ describe('Linehaul Domain', async () => {
     })
 
     test('GET /linehauls/:code (Show): successfully retrieves a single linehaul with all relations', async () => {
-      const container = marikina.containers[0]
-
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: container.id,
+        containerId: selectedManilaContainerForMarikina.id,
         status: ContainerStatus.Sealed
       })
 
       const fleetTransport = await app.prisma.fleetTransport.create({
         data: {
-          facilityId: marikina.id,
-          vehicleId: selectedMarikinaVehicle.id,
+          facilityId: manila.id,
+          vehicleId: selectedManilaVehicle.id,
           networkLegId: networkLeg.id,
           scheduledFor: FleetTransportType.Linehaul,
           scheduledTime: new Date()
@@ -249,8 +537,8 @@ describe('Linehaul Domain', async () => {
     test('PUT /linehauls/:code (Update): successfully updates linehaul data', async () => {
       const fleetTransport = await app.prisma.fleetTransport.create({
         data: {
-          facilityId: marikina.id,
-          vehicleId: selectedMarikinaVehicle.id,
+          facilityId: manila.id,
+          vehicleId: selectedManilaVehicle.id,
           networkLegId: networkLeg.id,
           scheduledFor: FleetTransportType.Linehaul,
           scheduledTime: new Date()
@@ -298,8 +586,8 @@ describe('Linehaul Domain', async () => {
     test('DELETE /linehauls/:code (Delete): successfully deletes linehaul and releases associated master bags', async () => {
       const fleetTransport = await app.prisma.fleetTransport.create({
         data: {
-          facilityId: marikina.id,
-          vehicleId: selectedMarikinaVehicle.id,
+          facilityId: manila.id,
+          vehicleId: selectedManilaVehicle.id,
           networkLegId: networkLeg.id,
           scheduledFor: FleetTransportType.Linehaul,
           scheduledTime: new Date()
@@ -316,7 +604,7 @@ describe('Linehaul Domain', async () => {
       })
 
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: marikina.containers[0].id,
+        containerId: selectedManilaContainerForMarikina.id,
         status: ContainerStatus.Sealed,
         fleetTransportId: fleetTransport.id,
         totalWeightGrams: 5000,

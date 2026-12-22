@@ -45,7 +45,27 @@ describe('Manifest Domain', async () => {
   })
 
   describe('Manifest Domain - Module Management', () => {
+    /**
+     * UI Frontend Index Page
+     *
+     * 1st Block
+     * - Libre Map. Same as Delivery Module
+     *
+     * 2nd Block
+     * - The List of Manifests with their status
+     *
+     */
     test('GET /manifests (Index): returns sector aggregates, pending parcels, and available vehicles', async () => {
+      await createParcel(app, {
+        originFacilityId: marikina.id,
+        currentFacilityId: null,
+        destinationFacilityId: manila.id,
+        originSectorId: marikina.id,
+        currentSectorId: null,
+        destinationSectorId: manila.id,
+        status: ParcelStatus.ReadyForPickup
+      })
+
       const response = await app.inject({
         method: 'GET',
         url: manifests.index,
@@ -54,13 +74,99 @@ describe('Manifest Domain', async () => {
 
       const body = response.json()
 
+      expect(body.data).toHaveProperty('manifests')
+
+      const facility = body.data.facility
+      expect(facility).toBeDefined()
+
+      const sectors = facility.sectors
+      expect(sectors).toHaveLength(1)
+      expect(sectors[0]).toMatchObject({
+        id: selectedMarikinaSector.id,
+        code: selectedMarikinaSector.code
+      })
+
+      expect(sectors[0].parcels).toHaveLength(1)
+      expect(sectors[0].parcels[0]).toMatchObject({
+        status: ParcelStatus.ReadyForPickup,
+        trackingNumber: expect.any(String)
+      })
+    })
+
+    test('POST /manifests/allocate (allocate)', async () => {
+      await createParcel(app, {
+        originFacilityId: marikina.id,
+        currentFacilityId: null,
+        destinationFacilityId: manila.id,
+        originSectorId: marikina.id,
+        currentSectorId: null,
+        destinationSectorId: manila.id,
+        status: ParcelStatus.ReadyForPickup
+      })
+
+      const response = await app.inject({
+        method: 'POST',
+        url: manifests.allocate,
+        headers,
+        body: {
+          sectorId: selectedMarikinaSector.id,
+          vehicleId: selectedMarikinaVehicle.id
+        }
+      })
+      const body = response.json()
+
+      expect(response.statusCode).toBe(201)
+      expect(body.message).toBe('Manifest allocated successfully.')
+
+      // Capacity & Threshold Assertions
+      expect(body.data.status).toBe('PARTIAL')
+      expect(body.data.displayBar).toBeDefined()
+      expect(body.data.totalParcels).toBe(1)
+      expect(body.data.totalDeclaredValue).toBeDefined()
+
+      // Metrics Assertions
+      expect(body.data.metrics).toMatchObject({
+        totalWeightGrams: 1500,
+        currentCbm: 0.003,
+        utilizationPercentage: expect.any(Number)
+      })
+
+      // Sector & Parcels Relations Assertions
+      expect(body.data.sector).toMatchObject({
+        id: selectedMarikinaSector.id,
+        code: selectedMarikinaSector.code,
+        facilityId: marikina.id
+      })
+
+      expect(body.data.parcels).toHaveLength(1)
+      expect(body.data.parcels[0]).toMatchObject({
+        weightGrams: 1500,
+        calculatedCbm: 0.003,
+        destinationSectorId: selectedManilaSector.id
+      })
+    })
+
+    test('GET /manifests/create (Create)', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: manifests.create,
+        headers: { authorization: `Bearer ${manila.megaGatewayToken}` }
+      })
+      const body = response.json()
+
       expect(response.statusCode).toBe(200)
-      expect(body.data).toHaveProperty('facility')
-      expect(body.data).toHaveProperty('availableVehicles')
-      expect(body.data).toHaveProperty('queue')
-      expect(body.data).toHaveProperty('pendingParcels')
-      expect(body.data.facility.id).toBe(marikina.id)
-      expect(body.data.availableVehicles).toHaveLength(4)
+      expect(body.message).toBe('Manifest options retrieved successfully.')
+      expect(body.data).toHaveProperty('sectors')
+      expect(body.data).toHaveProperty('availableMotorcycles')
+      expect(body.data).toHaveProperty('availableCouriers')
+
+      expect(Array.isArray(body.data.sectors)).toBe(true)
+      expect(body.data.sectors[0]).toHaveProperty('id')
+      expect(body.data.sectors[0]).toHaveProperty('code')
+
+      expect(Array.isArray(body.data.availableMotorcycles)).toBe(true)
+
+      expect(Array.isArray(body.data.availableCouriers)).toBe(true)
     })
 
     test('POST /manifests (Store): successfully creates a manifest, schedules transport, and links parcels', async () => {
@@ -205,7 +311,6 @@ describe('Manifest Domain', async () => {
       })
 
       const body = response.json()
-      console.log(body)
 
       expect(response.statusCode).toBe(200)
       expect(body.message).toBe('Manifest updated successfully.')

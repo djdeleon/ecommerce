@@ -242,8 +242,10 @@ model Facility {
   users                  User[]
   sortingBatches         SortingBatch[]
   schedule               FacilitySchedule?
-  currentContainers      Container[]          @relation("CurrentContainer")
-  nextContainers         Container[]          @relation("NextContainer")
+  currentContainers      Container[]          @relation("CurrentContainer") // physical containers in the facility
+  nextContainers         Container[]          @relation("NextContainer")    // physical containers in the facility that points to its connected facility
+  connectedFacilities    ConnectedFacility[]  @relation("ConnectedFacilities")
+  connectedToFacilities  ConnectedFacility[]  @relation("ConnectedToFacilities")
   currentParcels         Parcel[]             @relation("CurrentFacility")
   originParcels          Parcel[]             @relation("OriginFacility")
   destinationParcels     Parcel[]             @relation("DestinationFacility")
@@ -254,6 +256,19 @@ model Facility {
   matrixSestinationLegs  TransitMatrix[]      @relation("MatrixDestinationRoot")
 
   @@map("facilities")
+}
+
+model ConnectedFacility {
+  id                     Int                  @id @default(autoincrement())
+
+  facilityId             Int                  @map("facility_id")
+  facility               Facility             @relation("ConnectedFacilities", fields: [facilityId], references: [id], onDelete: Restrict)
+
+  connectedToFacilityId  Int                  @map("connected_to_facility_id")
+  connectedToFacility    Facility             @relation("ConnectedToFacilities", fields: [connectedToFacilityId], references: [id], onDelete: Restrict)
+
+  @@unique([facilityId, connectedToFacilityId])
+  @@map("connected_facilities")
 }
 
 model FacilitySchedule {
@@ -515,7 +530,6 @@ model Container {
 
   barcodes               ContainerBarcode[]
 
-  @@unique([profileId, currentFacilityId, nextFacilityId])
   @@map("containers")
 }
 

@@ -411,33 +411,6 @@ export async function storeDelivery(
       origin,
       stops
     }
-
-    /**
-     * Why ContainerBarcodes?
-     * Why not simply Parcels that are aggregated to a specific Facility Sector?
-     * - The reason is to have a one state change approach. Changing the state to OutForDelivery
-     * - - Alright, that makes sense. Why many containers? Why not just one?
-     * - - one delivery one container barcode.
-     * - - - This means, we have to adjust the Delivery Queue Allocator
-     * - - - - This time it is clearer, because when the motorcycle hits the max capacity, this is set as one Queue Entry for a Sector
-     * - - - - - We don't have to consider creating the Container Barcode yet, we can do this in the delivery STORE endpoint.
-     * - - - - - But what about the Container?
-     *           - I think the Container doesn't need to have relationship to the system Queue Allocator.
-     *            - Yeah and we can simply allow manager to manually select parcels in a Sector
-     *           - THE CONTAINER BIN IS JUST FOR PHYSICAL IMAGINATION BUT I CAN BE IGNORE WHEN DEALING WITH THE QUEUE ALLOCATOR.
-     *            - It is just for parcels to have a place to be organized based on their Sector.
-     *            - - THIS MEANS to connect this to the prisma schema, the targetSectorId can be used to the Delivery Store sectorId field
-     *                - and we can ignore the maxWeight and maxVolume of the Container Bins in its Container Profile
-     * TO CONCLUDE: TODO
-     * - containerBarcode generation is in the Delivery Store Endpoint
-     * - Nothing to change in the schema design.
-     * - Rework on the Delivery Index and Delivery Queue Allocator
-     * - - we can get the parcels by facility Sectors and simply do the Queue Allocator for Motorcycle Vehicles.
-     * - - - Rework on the delivery queue allocator
-     * - - - Put the deliveries.test.ts back to GREEN STATE
-     * - Work on the Audit Trail (Delivery Log) and other models. TODO: Rest of the other Logs
-     * - - Make sure that every store, update and state changes, there is assertions to it.
-     */
   })
 
   let finalFleetTransport: FleetTransport = result.fleetTransport

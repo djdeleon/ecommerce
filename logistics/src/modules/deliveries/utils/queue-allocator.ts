@@ -207,7 +207,7 @@ export function queueAllocatorDelivery(
      * - - - - let's simply prioritze old parcels
      * - - - - then WE CAN DIRECTLY IMPLEMENT THIS IN THE DELIVERY STORE ENDPOINT.
      *
-     * I need list of scenarios that this queueAllocatorDelivery would handle.
+     * TODO: I need list of scenarios that this queueAllocatorDelivery would handle.
      *
      * the 1st Old Parcels in the Array happens to exceed the motor capacity
      * Single Sector Scenarios

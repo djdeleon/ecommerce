@@ -116,6 +116,15 @@ CREATE TABLE "facilities" (
 );
 
 -- CreateTable
+CREATE TABLE "connected_facilities" (
+    "id" SERIAL NOT NULL,
+    "facility_id" INTEGER NOT NULL,
+    "connected_to_facility_id" INTEGER NOT NULL,
+
+    CONSTRAINT "connected_facilities_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "facility_schedules" (
     "id" SERIAL NOT NULL,
     "facility_id" INTEGER NOT NULL,
@@ -590,6 +599,9 @@ CREATE TABLE "vehicle_location_logs" (
 CREATE UNIQUE INDEX "sectors_code_key" ON "sectors"("code");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "connected_facilities_facility_id_connected_to_facility_id_key" ON "connected_facilities"("facility_id", "connected_to_facility_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "facility_schedules_facility_id_key" ON "facility_schedules"("facility_id");
 
 -- CreateIndex
@@ -609,9 +621,6 @@ CREATE UNIQUE INDEX "linehauls_code_key" ON "linehauls"("code");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "containers_target_sector_id_key" ON "containers"("target_sector_id");
-
--- CreateIndex
-CREATE UNIQUE INDEX "containers_profile_id_current_facility_id_next_facility_id_key" ON "containers"("profile_id", "current_facility_id", "next_facility_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "container_barcodes_code_key" ON "container_barcodes"("code");
@@ -678,6 +687,12 @@ ALTER TABLE "barangays" ADD CONSTRAINT "barangays_sector_id_fkey" FOREIGN KEY ("
 
 -- AddForeignKey
 ALTER TABLE "facilities" ADD CONSTRAINT "facilities_parent_id_fkey" FOREIGN KEY ("parent_id") REFERENCES "facilities"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "connected_facilities" ADD CONSTRAINT "connected_facilities_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "connected_facilities" ADD CONSTRAINT "connected_facilities_connected_to_facility_id_fkey" FOREIGN KEY ("connected_to_facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "facility_schedules" ADD CONSTRAINT "facility_schedules_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
