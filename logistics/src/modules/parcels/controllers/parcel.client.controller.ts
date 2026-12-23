@@ -1,7 +1,14 @@
 import { FastifyReply, FastifyRequest } from 'fastify'
 import { HandoffType, ParcelStatus, ShippingServiceType } from '@prisma/client'
-import { createParcel } from '../domain/parcel.service.js'
-import { CreateClientParcelBody } from '../dto/parcel.client.dto.js'
+import {
+  createParcel,
+  handoffTypeClientParcel
+} from '../domain/parcel.service.js'
+import {
+  CreateClientParcelBody,
+  UpdateHandoffTypeClientBody
+} from '../dto/parcel.client.dto.js'
+import { ParcelTrackingParams } from '../dto/parcel.dto.js'
 
 export async function createClientParcelController(
   request: FastifyRequest<{ Body: CreateClientParcelBody }>,
@@ -46,5 +53,22 @@ export async function createClientParcelController(
   return reply.code(201).send({
     message: 'Parcel created successfully.',
     data
+  })
+}
+
+export async function handoffTypeClientParcelHandler(
+  req: FastifyRequest<{
+    Params: ParcelTrackingParams
+    Body: UpdateHandoffTypeClientBody
+  }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel Handoff Type updated successfully.',
+    data: await handoffTypeClientParcel(
+      req.server,
+      req.params.trackingNumber,
+      req.body.handoffType
+    )
   })
 }

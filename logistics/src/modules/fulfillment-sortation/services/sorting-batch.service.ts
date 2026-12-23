@@ -1,21 +1,24 @@
 import { FastifyInstance } from 'fastify'
 import {
-  MasterBagStatus,
+  ContainerStatus,
+  Facility,
   ParcelStatus,
   SortingBatchStatus
 } from '@prisma/client'
-import {
-  generateMasterBagCode,
-  getOrCreateActiveMasterBag
-} from './master-bag.service.js'
 import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
-import { generateMasterBagEventDescription } from '../states/master-bag.state.js'
 import {
   CancelSortingBatchBody,
   type StoreSortingBatchBody,
   type UpdateSortingBatchBody
 } from '../schemas/sorting-batch.schema.js'
 import { generateSortingBatchEventDescription } from '../states/sorting-batch.state.js'
+import { getNextFacility } from '#modules/routing/service.js'
+import {
+  generateContainerBarcodeCode,
+  getOrCreateActiveContainerBarcode
+} from '#modules/containers/services/container-barcode.service.js'
+import { generateContainerBarcodeEventDescription } from '#modules/containers/container-barcode.state.js'
+import { getLastTwoCodeParts } from '#commons/utils/sorting-code.js'
 
 const MAX_BAG_WEIGHT_G = 30000 // 30kg limit
 const MAX_BAG_VOLUME_CBM = 0.03 // 30ltr limit
@@ -56,7 +59,7 @@ export async function indexSortingBatch(fastify: FastifyInstance) {
     include: {
       facility: true,
       _count: {
-        select: { masterBags: true, looseParcels: true }
+        select: { containerBarcodes: true, looseParcels: true }
       }
     },
     orderBy: { createdAt: 'desc' }
@@ -91,7 +94,7 @@ export async function showSortingBatch(fastify: FastifyInstance, id: number) {
     where: { id },
     include: {
       facility: true,
-      masterBags: true,
+      containerBarcodes: true,
       looseParcels: true
     }
   })
@@ -147,32 +150,41 @@ export async function tunnelScanSortingBatch(
     where: { trackingNumber },
     include: { destinationFacility: true }
   })
+
+  if (parcel.destinationFacilityId === parcel.currentFacilityId) {
+    // no need to get the next facility, the parcel has arrived at its final point.
+  }
+
   if (!parcel.currentFacilityId) {
     throw new Error("Parcel doesn't have a current facility.")
   }
 
   const currentFacilityId = parcel.currentFacilityId
-  const facility = await fastify.prisma.facility.findUniqueOrThrow({
+  const currentFacility = await fastify.prisma.facility.findUniqueOrThrow({
     where: { id: currentFacilityId }
   })
 
-  const routingPipelineSegments = parcel.routingPipelineCache.split(' > ')
-  const currentIdx = routingPipelineSegments.indexOf(facility.code)
-  const nextFacilityCode =
-    currentIdx !== -1 && currentIdx < routingPipelineSegments.length - 1
-      ? routingPipelineSegments[currentIdx + 1]
-      : null
+  let targetFacility: Facility | null = null
 
-  if (!nextFacilityCode) {
-    throw new Error('Failed to identify next facility.')
+  if (parcel.destinationFacilityId !== parcel.currentFacilityId) {
+    targetFacility = await getNextFacility(
+      fastify,
+      currentFacility.code,
+      parcel.routingPipeline
+    )
+    if (!targetFacility) {
+      throw new Error('Failed to identify or find next facility.')
+    }
   }
-
-  const nextFacility = await fastify.prisma.facility.findFirst({
-    where: { code: nextFacilityCode }
+  const parcelSector = await fastify.prisma.sector.findFirstOrThrow({
+    where: {
+      code: {
+        contains: getLastTwoCodeParts(parcel.sortingCode),
+        mode: 'insensitive'
+      }
+    },
+    include: { facility: true }
   })
-  if (!nextFacility) {
-    throw new Error("Next Facility doesn't exist.")
-  }
 
   // Slight realistic jitter (between -5% and +5%) to declared specs
   const jitterFactor = () => Math.random() * 0.1 + 0.95
@@ -184,56 +196,58 @@ export async function tunnelScanSortingBatch(
     ((lengthCm * widthCm * heightCm) / 1000000).toFixed(4)
   )
 
-  const initialActiveBag = await getOrCreateActiveMasterBag(
+  const initialActiveBag = await getOrCreateActiveContainerBarcode(
     fastify,
     activeSortingBatch.id,
     currentFacilityId,
-    nextFacility.id
+    targetFacility,
+    parcelSector.id
   )
 
   const shouldRolloverBag =
-    initialActiveBag.totalWeight + simulatedWeightGrams > MAX_BAG_WEIGHT_G ||
-    initialActiveBag.totalCbm + calculatedCbm > MAX_BAG_VOLUME_CBM ||
+    initialActiveBag.totalWeightGrams + simulatedWeightGrams >
+      MAX_BAG_WEIGHT_G ||
+    initialActiveBag.totalVolumeCbm + calculatedCbm > MAX_BAG_VOLUME_CBM ||
     initialActiveBag.totalParcels >= MAX_BAG_PARCELS
 
   const nextBagCode = shouldRolloverBag
-    ? await generateMasterBagCode(fastify, currentFacilityId)
+    ? await generateContainerBarcodeCode(fastify, currentFacilityId)
     : null
 
   const auditedParcel = await fastify.prisma.$transaction(async (tx) => {
-    let targetMasterBagId = initialActiveBag.id
+    let targetContainerBarcodeId = initialActiveBag.id
 
     if (shouldRolloverBag && nextBagCode) {
-      if (initialActiveBag.status !== MasterBagStatus.Open) {
+      if (initialActiveBag.status !== ContainerStatus.Open) {
         throw new Error('Active Master Bag cannot transition to Full.')
       }
-
-      await tx.masterBag.update({
+      await tx.containerBarcode.update({
         where: { id: initialActiveBag.id },
-        data: { status: MasterBagStatus.Full }
+        data: { status: ContainerStatus.Full }
       })
 
-      await tx.masterBagLog.create({
+      await tx.containerBarcodeLog.create({
         data: {
-          masterBagId: initialActiveBag.id,
-          status: MasterBagStatus.Full,
-          description: generateMasterBagEventDescription({
-            status: MasterBagStatus.Full
+          barcodeId: initialActiveBag.id,
+          status: ContainerStatus.Full,
+          description: generateContainerBarcodeEventDescription({
+            status: ContainerStatus.Full
           })
         }
       })
 
       const fullBagParcels = await tx.parcel.findMany({
-        where: { masterBagId: initialActiveBag.id },
+        where: { containerBarcodeId: initialActiveBag.id },
         select: { id: true }
       })
-
       const parcelIds = fullBagParcels.map((p) => p.id)
+
       if (parcelIds.length > 0) {
         await tx.parcel.updateMany({
           where: { id: { in: parcelIds } },
           data: { status: ParcelStatus.Bagged }
         })
+
         await tx.parcelLog.createMany({
           data: parcelIds.map((parcelId) => ({
             parcelId,
@@ -245,24 +259,19 @@ export async function tunnelScanSortingBatch(
         })
       }
 
-      const newMasterBag = await tx.masterBag.create({
-        data: {
-          code: nextBagCode,
-          sortingBatchId: activeSortingBatch.id,
-          currentFacilityId,
-          nextFacilityId: nextFacility.id
-        }
+      const newContainerBarcode = await tx.containerBarcode.findFirstOrThrow({
+        where: { sortingBatchId: activeSortingBatch.id }
       })
 
-      targetMasterBagId = newMasterBag.id
+      targetContainerBarcodeId = newContainerBarcode.id
     }
 
-    await tx.masterBag.update({
-      where: { id: targetMasterBagId },
+    await tx.containerBarcode.update({
+      where: { id: targetContainerBarcodeId },
       data: {
         totalParcels: { increment: 1 },
-        totalWeight: { increment: simulatedWeightGrams },
-        totalCbm: { increment: calculatedCbm }
+        totalWeightGrams: { increment: simulatedWeightGrams },
+        totalVolumeCbm: { increment: calculatedCbm }
       }
     })
 
@@ -288,8 +297,9 @@ export async function tunnelScanSortingBatch(
     await tx.parcel.update({
       where: { id: parcel.id },
       data: {
-        masterBagId: targetMasterBagId,
-        status: ParcelStatus.Sorting
+        containerBarcodeId: targetContainerBarcodeId,
+        status: ParcelStatus.Sorting,
+        sortingBatchId: activeSortingBatch.id
       }
     })
 
@@ -301,15 +311,39 @@ export async function tunnelScanSortingBatch(
       }
     })
 
+    await tx.parcel.update({
+      where: { id: parcel.id },
+      data: {
+        status: ParcelStatus.Bagged
+      }
+    })
+
+    await tx.parcelLog.create({
+      data: {
+        parcelId: parcel.id,
+        status: ParcelStatus.Bagged,
+        description: generateParcelEventDescription({
+          status: ParcelStatus.Bagged
+        })
+      }
+    })
+
     return auditLog
+  })
+
+  const updatedParcel = await fastify.prisma.parcel.findUniqueOrThrow({
+    where: { id: parcel.id },
+    include: { containerBarcode: true, sortingBatch: true }
   })
 
   return {
     tunnelSensorStatus: 'SUCCESS',
-    hardwareMessage: `Parcel routed to Chute for facility: ${nextFacility.name || 'Main Hub'}`,
+    hardwareMessage: `Parcel routed to Chute for facility: ${(targetFacility?.name ?? parcelSector.facility.name) || 'Main Hub'}`,
     data: {
       auditedParcel,
-      nextFacilityCode
+      targetFacility,
+      parcelSector,
+      updatedParcel
     }
   }
 }
@@ -358,7 +392,7 @@ export async function completeSortingBatch(
   const batch = await fastify.prisma.sortingBatch.findUniqueOrThrow({
     where: { id },
     include: {
-      masterBags: { select: { totalParcels: true } },
+      barcodes: { select: { totalParcels: true } },
       _count: { select: { looseParcels: true } }
     }
   })
@@ -369,7 +403,7 @@ export async function completeSortingBatch(
     )
   }
 
-  const baggedParcelsCount = batch.masterBags.reduce(
+  const baggedParcelsCount = batch.barcodes.reduce(
     (sum, bag) => sum + bag.totalParcels,
     0
   )

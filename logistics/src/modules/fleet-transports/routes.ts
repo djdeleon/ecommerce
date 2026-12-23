@@ -25,7 +25,8 @@ import {
   storeFleetTransportHandler,
   recordTelemetryFleetTransportHandler,
   updateFleetTransportHandler,
-  departFleetTransportHandler
+  departFleetTransportHandler,
+  offloadFleetTransportHandler
 } from './controller.js'
 
 export default async function routes(fastify: FastifyInstance) {
@@ -108,6 +109,12 @@ export default async function routes(fastify: FastifyInstance) {
     fleetTransports.return.url,
     { preHandler: [userAuth] },
     returnFleetTransportHandler
+  )
+
+  fastify.patch<{ Params: FleetTransportParams }>(
+    fleetTransports.offload.url,
+    { preHandler: [userAuth] },
+    offloadFleetTransportHandler
   )
 
   fastify.post<{

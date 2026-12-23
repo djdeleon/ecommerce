@@ -8,8 +8,14 @@ const createPath = (path: string) => {
 
 export const deliveries = {
   index: '/api/v1/deliveries',
+  create: '/api/v1/deliveries/create',
   store: '/api/v1/deliveries',
-  dispatch: createPath('/api/v1/deliveries/:code/dispatch'),
-  completed: createPath('/api/v1/deliveries/:code/completed'),
-  arrived: createPath('/api/v1/deliveries/:code/arrived')
+  show: createPath('/api/v1/deliveries/:code'),
+  update: createPath('/api/v1/deliveries/:code'),
+  delete: createPath('/api/v1/deliveries/:code'),
+  distribute: createPath('/api/v1/deliveries/:code/distribute'),
+  complete: createPath('/api/v1/deliveries/:code/complete'),
+  cancel: createPath('/api/v1/deliveries/:code/cancel'),
+  link: createPath('/api/v1/deliveries/:code/link'),
+  allocate: '/api/v1/deliveries/allocate'
 } as const

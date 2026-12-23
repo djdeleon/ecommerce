@@ -1,114 +1,105 @@
-import { FastifyInstance } from 'fastify'
 import {
-  CreateManifestBody,
+  AllocateManifestSchema,
   CreateManifestSchema,
-  ManifestParams,
-  ManifestParamsSchema,
   ManifestRouteParamsSchema,
-  UpdateManifestBody,
   UpdateManifestSchema
 } from './schema.js'
 import { userAuth } from '#commons/middlewares/user-auth.js'
 import { manifests } from './paths.js'
 import {
   accumulateManifestHandler,
-  arriveManifestHandler,
   cancelManifestHandler,
   completeManifestHandler,
-  createManifestHandler,
+  storeManifestHandler,
   deleteManifestHandler,
-  dispatchManifestHandler,
   indexManifestHandler,
   showManifestHandler,
-  updateManifestHandler
+  updateManifestHandler,
+  allocateManifestHandler,
+  createManifestHandler
 } from './controller.js'
-import { requireFacility } from '#commons/middlewares/facility-guard.js'
+import { facilityGuard } from '#commons/middlewares/facility-guard.js'
+import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 
-export default async function routes(fastify: FastifyInstance) {
+export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.get(
     manifests.index,
-    { preHandler: [userAuth, requireFacility] },
+    { preHandler: [userAuth, facilityGuard] },
     indexManifestHandler
   )
 
-  fastify.post<{ Body: CreateManifestBody }>(
-    manifests.store,
-    {
-      schema: CreateManifestSchema,
-      preHandler: [userAuth, requireFacility]
-    },
+  fastify.get(
+    manifests.create,
+    { preHandler: [userAuth, facilityGuard] },
     createManifestHandler
   )
 
-  fastify.get<{ Params: ManifestParams }>(
+  fastify.post(
+    manifests.store,
+    {
+      schema: CreateManifestSchema,
+      preHandler: [userAuth, facilityGuard]
+    },
+    storeManifestHandler
+  )
+
+  fastify.get(
     manifests.show.url,
     {
       schema: ManifestRouteParamsSchema,
-      preHandler: [userAuth, requireFacility]
+      preHandler: [userAuth, facilityGuard]
     },
     showManifestHandler
   )
 
-  fastify.put<{ Params: ManifestParams; Body: UpdateManifestBody }>(
+  fastify.put(
     manifests.update.url,
     {
       schema: UpdateManifestSchema,
-      preHandler: [userAuth, requireFacility]
+      preHandler: [userAuth, facilityGuard]
     },
     updateManifestHandler
   )
 
-  fastify.patch<{ Params: ManifestParams }>(
+  fastify.patch(
     manifests.accumulate.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema
+      schema: ManifestRouteParamsSchema
     },
     accumulateManifestHandler
   )
 
-  fastify.patch<{ Params: ManifestParams }>(
-    manifests.dispatch.url,
-    {
-      preHandler: [userAuth],
-      schema: ManifestParamsSchema
-    },
-    dispatchManifestHandler
-  )
-
-  fastify.patch<{ Params: ManifestParams }>(
+  fastify.patch(
     manifests.complete.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema
+      schema: ManifestRouteParamsSchema
     },
     completeManifestHandler
   )
 
-  fastify.patch<{ Params: ManifestParams }>(
-    manifests.arrive.url,
-    {
-      preHandler: [userAuth],
-      schema: ManifestParamsSchema
-    },
-    arriveManifestHandler
-  )
-
-  fastify.patch<{ Params: ManifestParams }>(
+  fastify.patch(
     manifests.cancel.url,
     {
       preHandler: [userAuth],
-      schema: ManifestParamsSchema
+      schema: ManifestRouteParamsSchema
     },
     cancelManifestHandler
   )
 
-  fastify.delete<{ Params: ManifestParams }>(
+  fastify.delete(
     manifests.delete.url,
     {
       schema: ManifestRouteParamsSchema,
-      preHandler: [userAuth, requireFacility]
+      preHandler: [userAuth, facilityGuard]
     },
     deleteManifestHandler
+  )
+
+  fastify.post(
+    manifests.allocate,
+    { schema: AllocateManifestSchema, preHandler: [userAuth, facilityGuard] },
+    allocateManifestHandler
   )
 }

@@ -17,27 +17,13 @@ function getLogHistoryForStatus(status: ManifestStatus): ManifestStatus[] {
   switch (status) {
     case ManifestStatus.Scheduled:
       return [ManifestStatus.Scheduled]
-    case ManifestStatus.Dispatched:
-      return [ManifestStatus.Scheduled, ManifestStatus.Dispatched]
     case ManifestStatus.Accumulating:
-      return [
-        ManifestStatus.Scheduled,
-        ManifestStatus.Dispatched,
-        ManifestStatus.Accumulating
-      ]
+      return [ManifestStatus.Scheduled, ManifestStatus.Accumulating]
     case ManifestStatus.Completed:
       return [
         ManifestStatus.Scheduled,
-        ManifestStatus.Dispatched,
         ManifestStatus.Accumulating,
         ManifestStatus.Completed
-      ]
-    case ManifestStatus.Arrived:
-      return [
-        ManifestStatus.Scheduled,
-        ManifestStatus.Dispatched,
-        ManifestStatus.Accumulating,
-        ManifestStatus.Arrived
       ]
     case ManifestStatus.Cancelled:
       return [ManifestStatus.Scheduled, ManifestStatus.Cancelled]
@@ -100,7 +86,7 @@ export async function createManifest(
         facilityId: facility.id,
         vehicleId: vehicle.id,
         courierId: courier?.id ?? null,
-        scheduledFor: FleetTransportType.Accumulation,
+        scheduledFor: FleetTransportType.Manifest,
         scheduledTime: new Date('2026-10-21T08:00:00.000Z'),
         ...overrides.fleetTransportOverrides
       }
@@ -112,8 +98,10 @@ export async function createManifest(
         fleetTransportId: fleetTransport.id,
         code,
         status: initialStatus,
-        currentWeightGrams: 21000,
-        currentVolumeCbm: 0.15,
+        totalWeightGrams: 21000,
+        totalVolumeCbm: 0.15,
+        totalDeclaredValue: 0,
+        totalParcels: 1,
         ...overrides.manifestOverrides
       }
     })

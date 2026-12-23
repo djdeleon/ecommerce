@@ -136,7 +136,7 @@ import { ParcelStatus } from '@prisma/client'
  */
 const PARCEL_TRANSITION_MATRIX: Record<ParcelStatus, ParcelStatus[]> = {
   [ParcelStatus.Booked]: [
-    ParcelStatus.PendingPickup,
+    ParcelStatus.ReadyForPickup,
     ParcelStatus.DroppedAtOriginHub
   ],
 
@@ -230,14 +230,17 @@ export function assertParcelTransition(
 }
 
 export type TrackingEventPayload =
-  | { status: 'PendingPickup' }
+  | { status: 'Booked' }
   | { status: 'ReadyForPickup' }
   | { status: 'PickedUp'; courierName?: string; plateNumber?: string }
   | { status: 'ArrivedAtOriginHub'; hubName?: string }
+  | { status: 'DroppedAtOriginHub'; hubName?: string }
   | { status: 'DepartedFromOriginHub'; hubName?: string }
   | { status: 'ArrivedAtHub'; hubName?: string }
+  | { status: 'Offloaded'; hubName?: string }
   | { status: 'Sorting'; hubName?: string }
   | { status: 'Bagged'; bagCode?: string; hubName?: string }
+  | { status: 'InCargo'; hubName?: string }
   | { status: 'DepartedFromHub'; hubName?: string }
   | { status: 'ArrivedAtDestinationHub'; hubName?: string }
   | { status: 'OutForDelivery'; courierName?: string }
@@ -247,7 +250,7 @@ export type TrackingEventPayload =
 
 export function generateParcelEventDescription(payload: TrackingEventPayload) {
   switch (payload.status) {
-    case ParcelStatus.PendingPickup:
+    case ParcelStatus.Booked:
       return 'Parcel order created. Awaiting package preparation by the merchant.'
 
     case ParcelStatus.ReadyForPickup:
@@ -259,17 +262,26 @@ export function generateParcelEventDescription(payload: TrackingEventPayload) {
     case ParcelStatus.ArrivedAtOriginHub:
       return `Parcel has arrived at origin facility: ${payload.hubName ?? 'FSTFY Facility Hub'}.`
 
+    case ParcelStatus.DroppedAtOriginHub:
+      return `Parcel has been dropped off at origin facility: ${payload.hubName ?? 'FSTFY Facility Hub'}.`
+
     case ParcelStatus.DepartedFromOriginHub:
       return `Parcel has departed from origin facility (${payload.hubName ?? 'Mega Gateway'}) and is en route to the transit network.`
 
     case ParcelStatus.ArrivedAtHub:
       return `Parcel has arrived and is undergoing processing at transit facility: ${payload.hubName ?? 'FSTFY Facility Hub'}.`
 
+    case ParcelStatus.Offloaded:
+      return `Parcel has been offloaded at facility: ${payload.hubName ?? 'FSTFY Facility Hub'}.`
+
     case ParcelStatus.Sorting:
       return `Parcel has completed sorting operations and departed from ${payload.hubName ?? 'FSTFY Facility Hub'}.`
 
     case ParcelStatus.Bagged:
       return `Parcel has been securely consolidated into master bag${payload.bagCode ? ` (${payload.bagCode})` : ''} at ${payload.hubName ?? 'FSTFY Facility Hub'} and is awaiting dispatch.`
+
+    case ParcelStatus.InCargo:
+      return `Parcel has been loaded into cargo at ${payload.hubName ?? 'FSTFY Facility Hub'} and is ready for transit.`
 
     case ParcelStatus.DepartedFromHub:
       return `Parcel has departed from: ${payload.hubName ?? 'FSTFY Facility Hub'}.`

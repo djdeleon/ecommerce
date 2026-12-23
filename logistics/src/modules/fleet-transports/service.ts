@@ -6,14 +6,17 @@ import {
 import {
   UserRole,
   CourierStatus,
-  MasterBagStatus,
+  ContainerStatus,
   FleetTransportType,
   PhysicalVehicleStatus,
   ParcelStatus,
   PipelineStatus,
-  ManifestStatus
+  ManifestStatus,
+  Prisma,
+  LinehaulStatus
 } from '@prisma/client'
 import { generateParcelEventDescription } from '../parcels/state-machine.js'
+import { dispatchHandlers } from './strategies/registry.strategy.js'
 
 export async function indexFleetTransport(fastify: FastifyInstance) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
@@ -35,7 +38,7 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
           }
         }
       },
-      masterBags: true
+      barcodes: true
     },
     orderBy: { scheduledTime: 'asc' }
   })
@@ -132,7 +135,7 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
                   : null
             })
       })),
-      masterBags: ft.masterBags || [],
+      containerBarcodes: ft.containerBarcodes || [],
       route: ft.route || null
     }
   })
@@ -168,7 +171,7 @@ export async function courierTasks(
           }
         }
       },
-      masterBags: true
+      containerBarcodes: true
     },
     orderBy: { scheduledTime: 'asc' }
   })
@@ -261,7 +264,7 @@ export async function courierTasks(
                   : null
             })
       })),
-      masterBags: ft.masterBags || [],
+      containerBarcodes: ft.containerBarcodes || [],
       route: ft.route || null
     }
   })
@@ -308,11 +311,10 @@ export async function schedules(fastify: FastifyInstance, facilityId: number) {
   return formattedData
 }
 
-export async function getCreateData(
+export async function createFleetTransport(
   fastify: FastifyInstance,
   facilityId?: number
 ) {
-  console.log({ facilityId })
   const fleetTransportTypes = Object.values(FleetTransportType)
 
   const facilityFilter = facilityId ? { assignedFacilityId: facilityId } : {}
@@ -320,9 +322,11 @@ export async function getCreateData(
     ? { assignedFacilityId: facilityId }
     : {}
   const legFacilityFilter = facilityId ? { sourceFacilityId: facilityId } : {}
-  const bagFacilityFilter = facilityId ? { currentFacilityId: facilityId } : {}
+  const containerFacilityFilter = facilityId
+    ? { currentFacilityId: facilityId }
+    : {}
 
-  const [couriers, vehicles, legs, masterBags] = await Promise.all([
+  const [couriers, vehicles, legs, containerBarcodes] = await Promise.all([
     fastify.prisma.user.findMany({
       where: { ...facilityFilter, role: UserRole.Courier },
       include: { courier: true }
@@ -335,26 +339,35 @@ export async function getCreateData(
       where: { ...legFacilityFilter },
       include: { destinationFacility: true }
     }),
-    fastify.prisma.masterBag.findMany({
-      where: { ...bagFacilityFilter, status: MasterBagStatus.Sealed },
-      include: { nextFacility: true }
+    fastify.prisma.containerBarcode.findMany({
+      where: {
+        status: ContainerStatus.Sealed,
+        container: { ...containerFacilityFilter }
+      },
+      include: { container: { include: { nextFacility: true } } }
     })
   ])
 
-  return { fleetTransportTypes, couriers, vehicles, legs, masterBags }
+  return { fleetTransportTypes, couriers, vehicles, legs, containerBarcodes }
 }
 
-export async function storeFleetTransport(fastify: FastifyInstance, data: any) {
-  const { masterBagIds, ...scheduleData } = data
+export async function storeFleetTransport(
+  handler: FastifyInstance | Prisma.TransactionClient,
+  data: any
+) {
+  const { containerBarcodeIds, ...scheduleData } = data
 
-  return await fastify.prisma.$transaction(async (tx) => {
+  const db = 'prisma' in handler ? handler.prisma : handler
+
+  return await db.$transaction(async (tx) => {
     const fleetTransport = await tx.fleetTransport.create({
-      data: scheduleData
+      data: { ...scheduleData },
+      include: { facility: true, networkLeg: true }
     })
 
-    if (masterBagIds && masterBagIds.length > 0) {
-      await tx.masterBag.updateMany({
-        where: { id: { in: masterBagIds } },
+    if (containerBarcodeIds && containerBarcodeIds.length > 0) {
+      await tx.containerBarcode.updateMany({
+        where: { id: { in: containerBarcodeIds } },
         data: { courierScheduleId: fleetTransport.id }
       })
     }
@@ -382,7 +395,7 @@ export async function showFleetTransport(fastify: FastifyInstance, id: number) {
       },
       manifest: true,
       delivery: true,
-      masterBags: true
+      barcodes: true
     }
   })
 
@@ -424,47 +437,156 @@ export async function dispatchFleetTransport(
   fastify: FastifyInstance,
   id: number
 ) {
-  const fleetTransport = await fastify.prisma.fleetTransport.update({
+  const fleetTransport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
     where: { id },
-    data: { dispatchedAt: new Date() },
-    include: { vehicle: true, courier: true }
+    include: {
+      vehicle: true,
+      courier: { include: { user: true } },
+      facility: true,
+      manifest: { include: { parcels: true } },
+      linehaul: { include: { parcels: true } },
+      delivery: { include: { parcels: true } },
+      networkLeg: true,
+      barcodes: { include: { parcels: true } }
+    }
   })
 
-  await fastify.prisma.$transaction(async (tx) => {
+  if (fleetTransport.dispatchedAt) {
+    throw Error('Dispatch is already set.')
+  }
+
+  if (!fleetTransport.courierId) {
+    throw Error(
+      'Cannot dispatch as there is no courier assigned to this tranport.'
+    )
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
+    !fleetTransport.networkLegId
+  ) {
+    throw Error(
+      'Cannot dispatch as there is no selected network leg for this tranport.'
+    )
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
+    fleetTransport.barcodes.length === 0
+  ) {
+    throw Error(
+      'Cannot dispatch as there is no loaded master bags for this tranport.'
+    )
+  }
+
+  if (
+    (fleetTransport.scheduledFor === FleetTransportType.Manifest ||
+      fleetTransport.scheduledFor === FleetTransportType.Delivery) &&
+    !fleetTransport.route
+  ) {
+    throw Error('Cannot dispatch as there is no response from the OSRM Route.')
+  }
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    if (fleetTransport.courierId) {
+      const courier = await tx.courier.update({
+        where: { id: fleetTransport.courierId },
+        data: { status: CourierStatus.Busy }
+      })
+      await tx.courierLog.create({
+        data: { courierId: courier.id, status: CourierStatus.Busy }
+      })
+    }
+
     const physicalVehicle = await tx.physicalVehicle.update({
       where: { id: fleetTransport.vehicleId },
       data: { status: PhysicalVehicleStatus.InTransit }
     })
-
     await tx.physicalVehicleLog.create({
       data: {
         physicalVehicleId: physicalVehicle.id,
         status: PhysicalVehicleStatus.InTransit
       }
     })
-  })
 
-  return fleetTransport
+    const handler = dispatchHandlers[fleetTransport.scheduledFor]
+    if (handler) {
+      await handler({ fastify, tx, fleetTransport })
+    }
+
+    return await tx.fleetTransport.update({
+      where: { id },
+      data: { dispatchedAt: new Date() },
+      include: {
+        vehicle: true,
+        courier: true,
+        manifest: true,
+        linehaul: true,
+        delivery: { include: { parcels: true } },
+        barcodes: true
+      }
+    })
+  })
 }
 
 export async function arriveFleetTransport(
   fastify: FastifyInstance,
   id: number
 ) {
-  const fleetTranport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
-    where: { id }
+  const fleetTransport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
+    where: { id },
+    include: {
+      vehicle: true,
+      courier: true,
+      manifest: { include: { parcels: true } },
+      linehaul: { include: { parcels: true } },
+      facility: true,
+      networkLeg: true
+    }
   })
 
-  if (!fleetTranport.dispatchedAt) {
+  if (!fleetTransport.dispatchedAt) {
     throw {
       statusCode: 400,
       message: "Cannot arrive a run that hasn't been dispatched."
     }
   }
 
-  return await fastify.prisma.fleetTransport.update({
-    where: { id },
-    data: { arrivedAt: new Date() }
+  return await fastify.prisma.$transaction(async (tx) => {
+    await tx.fleetTransport.update({
+      where: { id },
+      data: { arrivedAt: new Date() }
+    })
+
+    for (const parcel of fleetTransport.linehaul?.parcels || []) {
+      const targetFacilityId = fleetTransport.networkLeg?.destinationFacilityId
+
+      const isDestinationFacility =
+        parcel.destinationFacilityId === targetFacilityId
+
+      const targetStatus = isDestinationFacility
+        ? ParcelStatus.ArrivedAtDestinationHub
+        : ParcelStatus.ArrivedAtHub
+
+      await tx.parcel.update({
+        where: { id: parcel.id },
+        data: {
+          currentFacilityId: targetFacilityId,
+          status: targetStatus
+        }
+      })
+    }
+
+    return await tx.fleetTransport.findUniqueOrThrow({
+      where: { id: fleetTransport.id },
+      include: {
+        vehicle: true,
+        courier: true,
+        manifest: { include: { parcels: true } },
+        linehaul: { include: { parcels: true } },
+        facility: true
+      }
+    })
   })
 }
 
@@ -472,26 +594,181 @@ export async function returnFleetTransport(
   fastify: FastifyInstance,
   id: number
 ) {
-  const fleetTransport = await fastify.prisma.fleetTransport.findUnique({
-    where: { id }
+  const fleetTransport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
+    where: { id },
+    include: {
+      vehicle: true,
+      courier: true,
+      manifest: { include: { parcels: true } },
+      delivery: { include: { parcels: true } },
+      facility: true
+    }
   })
 
-  if (!fleetTransport?.arrivedAt) {
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Manifest &&
+    !fleetTransport.dispatchedAt
+  ) {
     throw {
       statusCode: 400,
-      message: "Cannot arrive a run that hasn't been arrived."
+      message: "Cannot mark Manifest run as returned if it hasn't dispatched."
+    }
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
+    !fleetTransport.arrivedAt
+  ) {
+    throw {
+      statusCode: 400,
+      message: "Cannot mark Linehaul run as returned if it hasn't arrived."
+    }
+  }
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Delivery &&
+    !fleetTransport.dispatchedAt
+  ) {
+    throw {
+      statusCode: 400,
+      message: "Cannot mark Delivery run as returned if it hasn't dispatched."
+    }
+  }
+
+  if (
+    !fleetTransport?.arrivedAt &&
+    fleetTransport?.scheduledFor === FleetTransportType.Linehaul
+  ) {
+    throw {
+      statusCode: 400,
+      message: "Cannot mark as returned if it hasn't arrived."
     }
   }
 
   return await fastify.prisma.$transaction(async (tx) => {
-    const updatedFleetTransport = await fastify.prisma.fleetTransport.update({
+    await tx.fleetTransport.update({
       where: { id },
-      data: { returnedAt: new Date() },
-      include: { vehicle: true, courier: true }
+      data: { returnedAt: new Date() }
     })
 
+    const parcelIds = fleetTransport.manifest?.parcels.map((p) => p.id)
+
+    if (parcelIds && parcelIds.length) {
+      await tx.parcel.updateMany({
+        where: { id: { in: parcelIds } },
+        data: {
+          currentFacilityId: fleetTransport.facilityId,
+          status: ParcelStatus.ArrivedAtOriginHub
+        }
+      })
+
+      await tx.parcelLog.createMany({
+        data: parcelIds.map((parcelId) => ({
+          parcelId,
+          status: ParcelStatus.ArrivedAtOriginHub,
+          facilityId: fleetTransport.facilityId,
+          description: generateParcelEventDescription({
+            status: ParcelStatus.ArrivedAtOriginHub,
+            hubName: fleetTransport.facility.name
+          })
+        }))
+      })
+
+      await tx.parcelFacilityPipeline.createMany({
+        data: parcelIds.map((parcelId) => ({
+          parcelId,
+          facilityId: fleetTransport.facilityId,
+          status: PipelineStatus.Arrived,
+          arrivedAt: new Date()
+        })),
+        skipDuplicates: true
+      })
+    }
+
+    return await tx.fleetTransport.findUniqueOrThrow({
+      where: { id: fleetTransport.id },
+      include: {
+        vehicle: true,
+        courier: true,
+        manifest: { include: { parcels: true } },
+        delivery: { include: { parcels: true } },
+        facility: true
+      }
+    })
+  })
+}
+
+export async function offloadFleetTransport(
+  fastify: FastifyInstance,
+  id: number
+) {
+  const fleetTransport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
+    where: { id },
+    include: {
+      vehicle: true,
+      courier: true,
+      manifest: { include: { parcels: true } },
+      linehaul: { include: { parcels: true } },
+      facility: true
+    }
+  })
+
+  if (
+    !fleetTransport?.dispatchedAt ||
+    (!fleetTransport.returnedAt &&
+      fleetTransport.scheduledFor === FleetTransportType.Manifest)
+  ) {
+    throw {
+      statusCode: 400,
+      message: "Cannot offload a Fleet Transport that hasn't yet dispatched."
+    }
+  }
+
+  return await fastify.prisma.$transaction(async (tx) => {
+    if (fleetTransport.linehaul) {
+      await tx.fleetTransport.update({
+        where: { id },
+        data: {
+          offloadedAt: new Date(),
+          linehaul: { update: { status: LinehaulStatus.Completed } }
+        }
+      })
+    } else if (fleetTransport.manifest) {
+      await tx.fleetTransport.update({
+        where: { id },
+        data: {
+          offloadedAt: new Date(),
+          manifest: { update: { status: ManifestStatus.Completed } }
+        }
+      })
+    }
+
+    const parcelIds = fleetTransport.manifest?.parcels.map((p) => p.id)
+
+    await tx.parcel.updateMany({
+      where: { id: { in: parcelIds } },
+      data: {
+        status: ParcelStatus.Offloaded
+      }
+    })
+
+    if (parcelIds) {
+      for (const parcelId of parcelIds) {
+        await tx.parcelLog.create({
+          data: {
+            parcelId,
+            status: ParcelStatus.Offloaded,
+            description: generateParcelEventDescription({
+              status: ParcelStatus.Offloaded,
+              hubName: fleetTransport.facility.name
+            })
+          }
+        })
+      }
+    }
+
     const physicalVehicle = await tx.physicalVehicle.update({
-      where: { id: updatedFleetTransport.vehicleId },
+      where: { id: fleetTransport.vehicleId },
       data: { status: PhysicalVehicleStatus.Available }
     })
 
@@ -503,13 +780,29 @@ export async function returnFleetTransport(
     })
 
     if (fleetTransport.courierId) {
-      await fastify.prisma.courier.update({
+      await tx.courier.update({
         where: { id: fleetTransport.courierId },
         data: { status: CourierStatus.Available }
       })
+
+      await tx.courierLog.create({
+        data: {
+          courierId: fleetTransport.courierId,
+          status: CourierStatus.Available
+        }
+      })
     }
 
-    return updatedFleetTransport
+    return await tx.fleetTransport.findUniqueOrThrow({
+      where: { id: fleetTransport.id },
+      include: {
+        vehicle: true,
+        courier: true,
+        manifest: { include: { parcels: true } },
+        linehaul: { include: { parcels: true } },
+        facility: true
+      }
+    })
   })
 }
 
@@ -537,16 +830,15 @@ export async function departFleetTransport(
           parcels: true
         }
       },
-      masterBags: true
+      containerBarcodes: true
     }
   })
-  console.log({ schedule })
 
   if (!schedule) {
     throw { statusCode: 404, message: 'Schedule not found.' }
   }
 
-  if (schedule.scheduledFor === 'LineHaul') {
+  if (schedule.scheduledFor === 'Linehaul') {
     if (!schedule.networkLeg) {
       throw {
         statusCode: 400,
@@ -577,26 +869,15 @@ export async function departFleetTransport(
       }
     })
 
-    const masterBagIds = schedule.masterBags.map((b) => b.id)
+    const masterBagIds = schedule.containerBarcodes.map((b) => b.id)
     if (masterBagIds.length > 0) {
-      const masterBags = await fastify.prisma.masterBag.updateManyAndReturn({
-        where: { id: { in: masterBagIds } },
-        data: { status: MasterBagStatus.Dispatched }
-      })
-
       for (const bagId of masterBagIds) {
-        await fastify.prisma.masterBagLog.create({
-          data: {
-            masterBagId: bagId,
-            status: MasterBagStatus.Dispatched
-          }
-        })
-
-        const masterBag = await fastify.prisma.masterBag.findUniqueOrThrow({
-          where: { id: bagId },
-          include: { parcels: true }
-        })
-        const inTransitParcels = masterBag.parcels
+        const containerBarcode =
+          await fastify.prisma.containerBarcode.findUniqueOrThrow({
+            where: { id: bagId },
+            include: { parcels: true }
+          })
+        const inTransitParcels = containerBarcode.parcels
 
         for (const parcel of inTransitParcels) {
           await fastify.prisma.parcel.update({
@@ -649,7 +930,7 @@ export async function departFleetTransport(
       message: 'Line-Haul departure confirmed and transit route loaded!',
       data: {
         status: 'InTransit',
-        type: 'LineHaul',
+        type: 'Linehaul',
         route: routeGeometry,
         distanceMeters: schedule.networkLeg.distanceMtr || 0,
         durationSeconds: schedule.networkLeg.baseTransitDuration || 0,
@@ -667,9 +948,9 @@ export async function departFleetTransport(
   }
 
   const facilityLoc: any = await fastify.prisma.$queryRaw`
-        SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
-        FROM facilities WHERE id = ${schedule.facilityId}
-      `.catch(() => [])
+    SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+    FROM facilities WHERE id = ${schedule.facilityId}
+  `.catch(() => [])
 
   const facLng = facilityLoc[0]?.lng || 121.04
   const facLat = facilityLoc[0]?.lat || 14.5

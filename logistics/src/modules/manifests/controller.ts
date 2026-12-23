@@ -1,17 +1,18 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import {
   accumulateManifest,
-  arriveManifest,
   cancelManifest,
   completeManifest,
-  createManifest,
+  storeManifest,
   deleteManifest,
-  dispatchManifest,
   indexManifest,
   showManifest,
-  updateManifest
+  updateManifest,
+  allocateManifest,
+  createManifest
 } from './service.js'
 import {
+  AllocateManifestBody,
   CreateManifestBody,
   ManifestParams,
   UpdateManifestBody
@@ -28,12 +29,22 @@ export async function indexManifestHandler(
 }
 
 export async function createManifestHandler(
+  request: FastifyRequest,
+  reply: FastifyReply
+) {
+  return reply.code(200).send({
+    message: 'Manifest options retrieved successfully.',
+    data: await createManifest(request.server, request.user.assignedFacilityId)
+  })
+}
+
+export async function storeManifestHandler(
   request: FastifyRequest<{ Body: CreateManifestBody }>,
   reply: FastifyReply
 ) {
   return reply.status(201).send({
     message: 'Manifest created successfully.',
-    data: await createManifest(
+    data: await storeManifest(
       request.server,
       request.user.assignedFacilityId,
       request.body
@@ -65,16 +76,6 @@ export async function updateManifestHandler(
   })
 }
 
-export async function dispatchManifestHandler(
-  request: FastifyRequest<{ Params: ManifestParams }>,
-  reply: FastifyReply
-) {
-  return reply.send({
-    message: 'Manifest dispatched successfully.',
-    data: await dispatchManifest(request.server, request.params.code)
-  })
-}
-
 export async function accumulateManifestHandler(
   request: FastifyRequest<{ Params: ManifestParams }>,
   reply: FastifyReply
@@ -92,16 +93,6 @@ export async function completeManifestHandler(
   return reply.send({
     message: 'Manifest completed successfully.',
     data: await completeManifest(request.server, request.params.code)
-  })
-}
-
-export async function arriveManifestHandler(
-  request: FastifyRequest<{ Params: ManifestParams }>,
-  reply: FastifyReply
-) {
-  return reply.send({
-    message: 'Manifest arrived successfully.',
-    data: await arriveManifest(request.server, request.params.code)
   })
 }
 
@@ -123,5 +114,19 @@ export async function deleteManifestHandler(
 
   return reply.status(200).send({
     message: 'Manifest deleted successfully.'
+  })
+}
+
+export async function allocateManifestHandler(
+  request: FastifyRequest<{ Body: AllocateManifestBody }>,
+  reply: FastifyReply
+) {
+  return reply.code(201).send({
+    message: 'Manifest allocated successfully.',
+    data: await allocateManifest(
+      request.server,
+      request.user.assignedFacilityId,
+      request.body
+    )
   })
 }
