@@ -6,12 +6,12 @@ export async function createCourier(
   fastify: FastifyInstance,
   overrides: any = {}
 ) {
-  const randomSuffix = Math.floor(Math.random() * 10000)
+  const uniqueId = `${Date.now()}-${Math.floor(Math.random() * 1000000)}`
 
   const { userOverrides, ...courierOverride } = overrides
 
   const payload = {
-    email: `courier-${randomSuffix}@example.com`,
+    email: `courier-${uniqueId}@example.com`,
     password: 'secretPassword123',
     phoneNumber: `09${Math.floor(100000000 + Math.random() * 900000000)}`,
     vehicleType: 'truck',

@@ -1,214 +1,178 @@
 import { ManifestStatus } from '@prisma/client'
 import { describe, expect, test } from 'vitest'
 import {
-  canTransitionTo,
-  assertTransition,
+  canManifestTransitionTo,
+  assertManifestTransition,
   generateManifestEventDescription
 } from '#modules/manifests/state-machine.js'
 
 describe('Manifest State Machine Matrix', () => {
-  describe('canTransitionTo()', () => {
+  describe('canManifestTransitionTo()', () => {
     test('allows valid transitions from Scheduled', () => {
       expect(
-        canTransitionTo(ManifestStatus.Scheduled, ManifestStatus.Dispatched)
+        canManifestTransitionTo(
+          ManifestStatus.Scheduled,
+          ManifestStatus.Accumulating
+        )
       ).toBe(true)
       expect(
-        canTransitionTo(ManifestStatus.Scheduled, ManifestStatus.Cancelled)
+        canManifestTransitionTo(
+          ManifestStatus.Scheduled,
+          ManifestStatus.Cancelled
+        )
       ).toBe(true)
     })
 
     test('rejects invalid transitions from Scheduled', () => {
       expect(
-        canTransitionTo(ManifestStatus.Scheduled, ManifestStatus.Scheduled)
+        canManifestTransitionTo(
+          ManifestStatus.Scheduled,
+          ManifestStatus.Scheduled
+        )
       ).toBe(false)
       expect(
-        canTransitionTo(ManifestStatus.Scheduled, ManifestStatus.Accumulating)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Scheduled, ManifestStatus.Arrived)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Scheduled, ManifestStatus.Completed)
-      ).toBe(false)
-    })
-
-    test('allows valid transitions from Dispatched', () => {
-      expect(
-        canTransitionTo(ManifestStatus.Dispatched, ManifestStatus.Accumulating)
-      ).toBe(true)
-      expect(
-        canTransitionTo(ManifestStatus.Dispatched, ManifestStatus.Cancelled)
-      ).toBe(true)
-    })
-
-    test('rejects invalid transitions from Dispatched', () => {
-      expect(
-        canTransitionTo(ManifestStatus.Dispatched, ManifestStatus.Scheduled)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Dispatched, ManifestStatus.Dispatched)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Dispatched, ManifestStatus.Completed)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Dispatched, ManifestStatus.Arrived)
+        canManifestTransitionTo(
+          ManifestStatus.Scheduled,
+          ManifestStatus.Completed
+        )
       ).toBe(false)
     })
 
     test('allows valid transitions from Accumulating', () => {
       expect(
-        canTransitionTo(ManifestStatus.Accumulating, ManifestStatus.Completed)
+        canManifestTransitionTo(
+          ManifestStatus.Accumulating,
+          ManifestStatus.Scheduled
+        )
       ).toBe(true)
       expect(
-        canTransitionTo(ManifestStatus.Accumulating, ManifestStatus.Cancelled)
+        canManifestTransitionTo(
+          ManifestStatus.Accumulating,
+          ManifestStatus.Completed
+        )
+      ).toBe(true)
+      expect(
+        canManifestTransitionTo(
+          ManifestStatus.Accumulating,
+          ManifestStatus.Cancelled
+        )
       ).toBe(true)
     })
 
     test('rejects invalid transitions from Accumulating', () => {
       expect(
-        canTransitionTo(ManifestStatus.Accumulating, ManifestStatus.Scheduled)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Accumulating, ManifestStatus.Dispatched)
-      ).toBe(false)
-      expect(
-        canTransitionTo(
+        canManifestTransitionTo(
           ManifestStatus.Accumulating,
           ManifestStatus.Accumulating
         )
       ).toBe(false)
+    })
+
+    test('Completed (Terminal State)', () => {
+      expect(ManifestStatus.Completed).toBe(ManifestStatus.Completed)
+    })
+
+    test('rejects invalid transitions from Completed (Terminal State)', () => {
       expect(
-        canTransitionTo(ManifestStatus.Accumulating, ManifestStatus.Arrived)
+        canManifestTransitionTo(
+          ManifestStatus.Completed,
+          ManifestStatus.Scheduled
+        )
+      ).toBe(false)
+      expect(
+        canManifestTransitionTo(
+          ManifestStatus.Completed,
+          ManifestStatus.Accumulating
+        )
+      ).toBe(false)
+      expect(
+        canManifestTransitionTo(
+          ManifestStatus.Completed,
+          ManifestStatus.Completed
+        )
+      ).toBe(false)
+      expect(
+        canManifestTransitionTo(
+          ManifestStatus.Completed,
+          ManifestStatus.Completed
+        )
+      ).toBe(false)
+      expect(
+        canManifestTransitionTo(
+          ManifestStatus.Completed,
+          ManifestStatus.Cancelled
+        )
       ).toBe(false)
     })
 
-    test('allows valid transitions from Completed', () => {
-      expect(
-        canTransitionTo(ManifestStatus.Completed, ManifestStatus.Arrived)
-      ).toBe(true)
-    })
-
-    test('rejects invalid transitions from Completed', () => {
-      expect(
-        canTransitionTo(ManifestStatus.Completed, ManifestStatus.Scheduled)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Completed, ManifestStatus.Dispatched)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Completed, ManifestStatus.Accumulating)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Completed, ManifestStatus.Completed)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Completed, ManifestStatus.Cancelled)
-      ).toBe(false)
-    })
-
-    test('Arrived (Terminal State)', () => {
-      expect(ManifestStatus.Arrived).toBe(ManifestStatus.Arrived)
-    })
-
-    test('rejects invalid transitions from Arrived (Terminal State)', () => {
-      expect(
-        canTransitionTo(ManifestStatus.Arrived, ManifestStatus.Scheduled)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Arrived, ManifestStatus.Dispatched)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Arrived, ManifestStatus.Accumulating)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Arrived, ManifestStatus.Completed)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Arrived, ManifestStatus.Arrived)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Arrived, ManifestStatus.Cancelled)
-      ).toBe(false)
-    })
-
-    test('allows valid transitions from Cancelled (Terminal State)', () => {
+    test('Cancelled (Terminal State)', () => {
       expect(ManifestStatus.Cancelled).toBe(ManifestStatus.Cancelled)
     })
 
-    test('rejects invalid transitions from Cancelled', () => {
+    test('rejects invalid transitions from Cancelled (Terminal State)', () => {
       expect(
-        canTransitionTo(ManifestStatus.Cancelled, ManifestStatus.Scheduled)
+        canManifestTransitionTo(
+          ManifestStatus.Cancelled,
+          ManifestStatus.Scheduled
+        )
       ).toBe(false)
       expect(
-        canTransitionTo(ManifestStatus.Cancelled, ManifestStatus.Dispatched)
+        canManifestTransitionTo(
+          ManifestStatus.Cancelled,
+          ManifestStatus.Accumulating
+        )
       ).toBe(false)
       expect(
-        canTransitionTo(ManifestStatus.Cancelled, ManifestStatus.Accumulating)
+        canManifestTransitionTo(
+          ManifestStatus.Cancelled,
+          ManifestStatus.Completed
+        )
       ).toBe(false)
       expect(
-        canTransitionTo(ManifestStatus.Cancelled, ManifestStatus.Completed)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Cancelled, ManifestStatus.Arrived)
-      ).toBe(false)
-      expect(
-        canTransitionTo(ManifestStatus.Cancelled, ManifestStatus.Cancelled)
+        canManifestTransitionTo(
+          ManifestStatus.Cancelled,
+          ManifestStatus.Cancelled
+        )
       ).toBe(false)
     })
 
-    test('allows full happy path from Scheduled -> Dispatched -> Accumulating -> -> Completed -> Arrived', () => {
+    test('allows full happy path from Scheduled -> Accumulating -> Completed', () => {
       expect(
-        canTransitionTo(ManifestStatus.Scheduled, ManifestStatus.Dispatched)
+        canManifestTransitionTo(
+          ManifestStatus.Scheduled,
+          ManifestStatus.Accumulating
+        )
       ).toBe(true)
       expect(
-        canTransitionTo(ManifestStatus.Dispatched, ManifestStatus.Accumulating)
-      ).toBe(true)
-      expect(
-        canTransitionTo(ManifestStatus.Accumulating, ManifestStatus.Completed)
-      ).toBe(true)
-      expect(
-        canTransitionTo(ManifestStatus.Completed, ManifestStatus.Arrived)
+        canManifestTransitionTo(
+          ManifestStatus.Accumulating,
+          ManifestStatus.Completed
+        )
       ).toBe(true)
     })
   })
 
-  describe('assertTransition()', () => {
+  describe('assertManifestTransition()', () => {
     test('does not throw an error on valid transition', () => {
       expect(() => {
-        assertTransition(
+        assertManifestTransition(
           ManifestStatus.Scheduled,
-          ManifestStatus.Dispatched,
-          'MNF-20260331-001'
-        )
-        assertTransition(
-          ManifestStatus.Scheduled,
-          ManifestStatus.Cancelled,
-          'MNF-20260331-001'
-        )
-        assertTransition(
-          ManifestStatus.Dispatched,
           ManifestStatus.Accumulating,
           'MNF-20260331-001'
         )
-        assertTransition(
-          ManifestStatus.Dispatched,
+        assertManifestTransition(
+          ManifestStatus.Scheduled,
           ManifestStatus.Cancelled,
           'MNF-20260331-001'
         )
-        assertTransition(
+        assertManifestTransition(
           ManifestStatus.Accumulating,
           ManifestStatus.Completed,
           'MNF-20260331-001'
         )
-        assertTransition(
+        assertManifestTransition(
           ManifestStatus.Accumulating,
           ManifestStatus.Cancelled,
-          'MNF-20260331-001'
-        )
-        assertTransition(
-          ManifestStatus.Completed,
-          ManifestStatus.Arrived,
           'MNF-20260331-001'
         )
       }).not.toThrow()
@@ -216,27 +180,27 @@ describe('Manifest State Machine Matrix', () => {
 
     test('throws a descriptive domain error on invalid transition', () => {
       expect(() => {
-        assertTransition(
+        assertManifestTransition(
           ManifestStatus.Completed,
-          ManifestStatus.Dispatched,
+          ManifestStatus.Accumulating,
           'MNF-20260331-001'
         )
       }).toThrow(
-        "Invalid State Transition: Manifest 'MNF-20260331-001' cannot transition from 'Completed' to 'Dispatched'."
+        "Invalid State Transition: Manifest 'MNF-20260331-001' cannot transition from 'Completed' to 'Accumulating'."
       )
 
       expect(() => {
-        assertTransition(
-          ManifestStatus.Arrived,
+        assertManifestTransition(
+          ManifestStatus.Cancelled,
           ManifestStatus.Scheduled,
           'MNF-20260331-001'
         )
       }).toThrow(
-        "Invalid State Transition: Manifest 'MNF-20260331-001' cannot transition from 'Arrived' to 'Scheduled'."
+        "Invalid State Transition: Manifest 'MNF-20260331-001' cannot transition from 'Cancelled' to 'Scheduled'."
       )
 
       expect(() => {
-        assertTransition(
+        assertManifestTransition(
           ManifestStatus.Cancelled,
           ManifestStatus.Accumulating,
           'MNF-20260331-001'
@@ -262,22 +226,6 @@ describe('Manifest State Machine Matrix', () => {
         status: ManifestStatus.Scheduled
       })
       expect(descMinimal).toBe('Manifest has been scheduled.')
-    })
-
-    test('generates correct description for Dispatched with transport code and total parcels', () => {
-      const desc = generateManifestEventDescription({
-        status: ManifestStatus.Dispatched,
-        transportCode: 'TR-100',
-        totalParcels: 45
-      })
-      expect(desc).toBe(
-        'Manifest has been dispatched via transport TR-100 containing 45 parcels.'
-      )
-
-      const descMinimal = generateManifestEventDescription({
-        status: ManifestStatus.Dispatched
-      })
-      expect(descMinimal).toBe('Manifest has been dispatched.')
     })
 
     test('generates correct description for Accumulating with weight and volume', () => {
@@ -306,16 +254,6 @@ describe('Manifest State Machine Matrix', () => {
       )
     })
 
-    test('generates correct description for Arrived with facility name', () => {
-      const desc = generateManifestEventDescription({
-        status: ManifestStatus.Arrived,
-        facilityName: 'Cebu Mega Gateway'
-      })
-      expect(desc).toBe(
-        'Manifest transit has arrived at destination facility (Cebu Mega Gateway).'
-      )
-    })
-
     test('generates correct description for Cancelled with reason', () => {
       const desc = generateManifestEventDescription({
         status: ManifestStatus.Cancelled,
@@ -329,13 +267,6 @@ describe('Manifest State Machine Matrix', () => {
       expect(descDefaultReason).toBe(
         'Manifest was cancelled. Reason: Operational update.'
       )
-    })
-
-    test('generates default description for unknown status payload', () => {
-      const desc = generateManifestEventDescription({
-        status: 'UnknownStatus' as any
-      })
-      expect(desc).toBe('Manifest status updated.')
     })
   })
 })

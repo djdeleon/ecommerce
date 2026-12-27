@@ -1,6 +1,6 @@
 import { SortingBatchStatus, type Prisma } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
-import { generateBatchCode } from '#modules/fulfillment-sortation/services/sorting-batch.service.js'
+import { generateSortingBatchCode } from '#modules/sorting-batches/service.js'
 import { createFacility } from './facility.factory.js'
 
 export interface CreateSortingBatchOverrides extends Partial<Prisma.SortingBatchUncheckedCreateInput> {
@@ -17,7 +17,8 @@ export async function createSortingBatch(
     restOverrides.facilityId ?? (await createFacility(fastify)).id
 
   const code =
-    restOverrides.code ?? (await generateBatchCode(fastify, facilityId, shift))
+    restOverrides.code ??
+    (await generateSortingBatchCode(fastify, facilityId, shift))
 
   // Define shift windows based on enterprise logistics rules
   const isNightShift = shift === 'NIGHT'

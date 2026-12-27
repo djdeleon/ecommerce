@@ -14,4 +14,21 @@ export const CreateClientParcelSchema = {
   body: CreateClientParcelBodySchema
 }
 
+// --- HandoffType ---
+export const HandoffTypeClientBodySchema = Type.Object({
+  handoffType: Type.Union([
+    Type.Literal('CourierPickup'),
+    Type.Literal('SenderDropoff')
+  ])
+})
+export const HandoffClientTypeSchema = {
+  params: Type.Object({
+    trackingNumber: Type.String({ minLength: 1 })
+  }),
+  body: HandoffTypeClientBodySchema
+}
+
 export type CreateClientParcelBody = Static<typeof CreateClientParcelBodySchema>
+export type UpdateHandoffTypeClientBody = Static<
+  typeof HandoffTypeClientBodySchema
+>

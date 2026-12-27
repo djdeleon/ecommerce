@@ -15,3 +15,9 @@ export function generateSortingCode(
 
   return [...shortCodes, sectorCode].join('-')
 }
+
+export function getLastTwoCodeParts(sortingCode: string): string {
+  const parts = sortingCode.split('-')
+
+  return `${parts.at(-2)}-${parts.at(-1)}`
+}

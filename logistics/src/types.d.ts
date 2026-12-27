@@ -6,6 +6,13 @@ declare module 'fastify' {
   }
 }
 
+declare module 'fastify' {
+  interface FastifyRequest {
+    clientId?: number
+    apiKey?: string
+  }
+}
+
 export type AuthenticatedUser = Prisma.UserGetPayload<{
   include: { courier: true }
 }>

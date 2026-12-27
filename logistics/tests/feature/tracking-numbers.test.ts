@@ -11,12 +11,12 @@ describe('Tracking Number Domain', () => {
   let app: FastifyInstance
 
   beforeAll(() => {
-    app = (globalThis as any).app as FastifyInstance
+    app = globalThis.app
   })
 
   test('can list all tracking numbers via index endpoint with correct structure', async () => {
     const client = await createClient(app)
-    await generateTrackingNumbers({ apiKey: client.apiKey, size: 2 })
+    await generateTrackingNumbers(app, { apiKey: client.apiKey, size: 2 })
 
     const response = await app.inject({
       method: 'GET',
@@ -28,7 +28,7 @@ describe('Tracking Number Domain', () => {
     expect(response.statusCode).toBe(200)
     expect(json).toHaveProperty(
       'message',
-      'Tracking numbers retrieved successfully.'
+      'Tracking Numbers retrieved successfully.'
     )
     expect(Array.isArray(json.data)).toBe(true)
     expect(json.data.length).toBeGreaterThanOrEqual(2)
@@ -49,7 +49,7 @@ describe('Tracking Number Domain', () => {
 
   test('can retrieve a specific tracking number via show endpoint with correct structure', async () => {
     const client = await createClient(app)
-    const pool = await generateTrackingNumbers({
+    const pool = await generateTrackingNumbers(app, {
       apiKey: client.apiKey,
       size: 1
     })
@@ -107,7 +107,7 @@ describe('Tracking Number Domain', () => {
       const client = await createClient(app)
 
       // Generate one tracking number
-      const pool = await generateTrackingNumbers({
+      const pool = await generateTrackingNumbers(app, {
         apiKey: client.apiKey,
         size: 1
       })
@@ -137,7 +137,7 @@ describe('Tracking Number Domain', () => {
       const clientA = await createClient(app)
       const clientB = await createClient(app)
 
-      const pool = await generateTrackingNumbers({
+      const pool = await generateTrackingNumbers(app, {
         apiKey: clientA.apiKey,
         size: 1
       })
@@ -152,7 +152,7 @@ describe('Tracking Number Domain', () => {
     test('throws error if tracking number is already used', async () => {
       const client = await createClient(app)
 
-      const pool = await generateTrackingNumbers({
+      const pool = await generateTrackingNumbers(app, {
         apiKey: client.apiKey,
         size: 1
       })

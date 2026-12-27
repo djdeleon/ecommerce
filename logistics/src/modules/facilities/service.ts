@@ -4,7 +4,8 @@ import {
   FacilityType,
   UserRole,
   PhysicalVehicleStatus,
-  MasterBagStatus
+  ContainerStatus,
+  PrismaClient
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import { facilityTypeMap } from './facility-type-map.js'
@@ -13,7 +14,81 @@ import {
   CreateFacilityBody,
   UpdateFacilityBody
 } from './schema.js'
-import { generateSortingCode } from '#commons/utils/sorting-code.js'
+
+export async function generateCode(
+  prisma: PrismaClient,
+  type: FacilityType,
+  name: string
+) {
+  if (type === FacilityType.MegaGateway) {
+    return await generateMegaGatewayCode(
+      prisma,
+      type,
+      generateFacilityCode(name)
+    )
+  } else if (type === FacilityType.DistributionCenter) {
+    return await generateDistributionCenterCode(
+      prisma,
+      type,
+      generateFacilityCode(name)
+    )
+  } else {
+    return await generateLocalBranchCode(
+      prisma,
+      type,
+      generateFacilityCode(name)
+    )
+  }
+}
+
+function generateFacilityCode(name: string): string {
+  const clean = name
+    .replace(/(province of|city of|municipality of)/gi, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .trim()
+    .toUpperCase()
+  return clean.substring(0, 3)
+}
+
+async function generateMegaGatewayCode(
+  prisma: PrismaClient,
+  type: FacilityType,
+  code: string
+): Promise<string> {
+  const count = await prisma.facility.count({
+    where: { type }
+  })
+
+  const sequence = String(count + 1).padStart(2, '0')
+  return `GW-${code}-${sequence}` // ➔ GW-NCR-01
+}
+
+async function generateDistributionCenterCode(
+  prisma: PrismaClient,
+  type: FacilityType,
+  code: string
+): Promise<string> {
+  const count = await prisma.facility.count({
+    where: { type }
+  })
+
+  const sequence = String(count + 1).padStart(2, '0')
+  return `DC-${code}-${sequence}` // ➔ DC-R03-BUL-01
+}
+
+async function generateLocalBranchCode(
+  prisma: PrismaClient,
+  type: FacilityType,
+  code: string
+): Promise<string> {
+  const count = await prisma.facility.count({
+    where: { type }
+  })
+
+  // Branches use 4-digit serial ranges starting at 1001 for enterprise scannability
+  const sequence = 1001 + count
+  return `BR-${code}-${sequence}` // ➔ BR-SJD-1001
+}
 
 export async function indexFacility(fastify: FastifyInstance) {
   const facilities = await fastify.prisma.facility.findMany()
@@ -48,7 +123,7 @@ export async function storeFacility(
   data: CreateFacilityBody
 ) {
   const facilityType = facilityTypeMap[data.type as FacilityType]
-  const sortingCode = generateSortingCode()
+  const facilityCode = await generateCode(fastify.prisma, data.type, data.name)
   const parentId = data.parentId ?? null
 
   const [facility] = await fastify.prisma.$queryRaw<FacilityInsertRow[]>`
@@ -63,7 +138,7 @@ export async function storeFacility(
     ) VALUES (
       ${data.name},
       ${facilityType}::facility_type,
-      ${sortingCode},
+      ${facilityCode},
       ${data.address},
       ST_SetSRID(ST_MakePoint(${data.longitude}, ${data.latitude}), 4326),
       ${parentId},
@@ -433,7 +508,7 @@ export async function getFacility(fastify: FastifyInstance, id: number) {
     fastify.prisma.masterBag.findMany({
       where: {
         currentFacilityId: id,
-        status: MasterBagStatus.Sealed,
+        status: ContainerStatus.Sealed,
         fleetTransportId: null
       },
       include: { nextFacility: true }

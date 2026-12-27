@@ -19,5 +19,6 @@ export const fleetTransports = {
   dispatch: createPath('/api/v1/fleet-transports/:id/dispatch'),
   arrive: createPath('/api/v1/fleet-transports/:id/arrive'),
   return: createPath('/api/v1/fleet-transports/:id/return'),
+  offload: createPath('/api/v1/fleet-transports/:id/offload'),
   telemetry: createPath('/api/v1/fleet-transports/:id/telemetry')
 } as const

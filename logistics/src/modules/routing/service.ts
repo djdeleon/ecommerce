@@ -134,18 +134,37 @@ export async function getInterRootNetworkPath(
   return routePath
 }
 
-export function getNextFacility(
+export async function getNextFacilityCode(
   currentFacilityCode: string,
   routingPipeline: string
-): string {
+): Promise<string | null> {
   const stops = routingPipeline.split(' > ')
   const currentIndex = stops.indexOf(currentFacilityCode)
 
   if (currentIndex === -1 || currentIndex >= stops.length - 1) {
-    return 'FINAL-DESTINATION'
+    return null
   }
 
-  return `${stops[currentIndex]} > ${stops[currentIndex + 1]}`
+  return stops[currentIndex + 1]
+}
+
+export async function getNextFacility(
+  fastify: FastifyInstance,
+  currentFacilityCode: string,
+  routingPipeline: string
+) {
+  const nextCode = await getNextFacilityCode(
+    currentFacilityCode,
+    routingPipeline
+  )
+
+  if (!nextCode) {
+    return null
+  }
+
+  return await fastify.prisma.facility.findFirst({
+    where: { code: nextCode }
+  })
 }
 
 export async function calculateRoutingPipeline(
@@ -245,4 +264,70 @@ export async function calculateRoutingPipeline(
   ]
 
   return [...new Set(combinedPipeline)].join(' > ')
+}
+
+export type CoordinatePoint = {
+  lng: number
+  lat: number
+}
+
+export type OsrmTripResult = {
+  geometry: any
+  distance: number
+  duration: number
+  waypoints: any[]
+} | null
+
+function normalizeLngLat(lng: number, lat: number): CoordinatePoint {
+  // Valid latitude is [-90, 90]. Also catches swapped Philippine coordinates (lat ~4..22, lng ~116..127)
+  if (
+    Math.abs(lat) > 90 ||
+    (lng >= 4 && lng <= 22 && lat >= 116 && lat <= 127)
+  ) {
+    return { lng: lat, lat: lng }
+  }
+  return { lng, lat }
+}
+
+export async function calculateOsrmRoundtripRoute(
+  origin: CoordinatePoint,
+  stops: CoordinatePoint[]
+): Promise<OsrmTripResult> {
+  if (stops.length === 0) return null
+
+  const normalizedOrigin = normalizeLngLat(origin.lng, origin.lat)
+  const normalizedStops = stops.map((s) => normalizeLngLat(s.lng, s.lat))
+
+  // Deduplicate identical consecutive or repeated coordinates
+  const uniqueStopStrings = [
+    ...new Set(normalizedStops.map((s) => `${s.lng},${s.lat}`))
+  ]
+
+  const coordsString = [
+    `${normalizedOrigin.lng},${normalizedOrigin.lat}`,
+    ...uniqueStopStrings
+  ].join(';')
+
+  try {
+    const response = await fetch(
+      `https://router.project-osrm.org/trip/v1/driving/${coordsString}?source=first&roundtrip=true&overview=full&geometries=geojson`
+    )
+    const osrmRes: any = await response.json()
+
+    if (osrmRes.code === 'Ok' && osrmRes.trips?.length > 0) {
+      const bestTrip = osrmRes.trips[0]
+      return {
+        geometry: bestTrip.geometry,
+        distance: bestTrip.distance,
+        duration: bestTrip.duration,
+        waypoints: osrmRes.waypoints || []
+      }
+    }
+
+    console.warn('OSRM returned non-Ok response:', osrmRes)
+    return null
+  } catch (err) {
+    console.warn('OSRM Route calculation skipped/failed:', err)
+    return null
+  }
 }

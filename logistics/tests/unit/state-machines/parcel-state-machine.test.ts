@@ -243,24 +243,12 @@ describe('Parcel State Machine Matrix', () => {
       expect(
         canParcelTransitionTo(
           ParcelStatus.ArrivedAtOriginHub,
-          ParcelStatus.Sorting
-        )
-      ).toBe(true)
-      expect(
-        canParcelTransitionTo(
-          ParcelStatus.ArrivedAtOriginHub,
-          ParcelStatus.DepartedFromOriginHub
+          ParcelStatus.Offloaded
         )
       ).toBe(true)
     })
 
     test('rejects invalid transitions from ArrivedAtOriginHub', () => {
-      expect(
-        canParcelTransitionTo(
-          ParcelStatus.ArrivedAtOriginHub,
-          ParcelStatus.PendingPickup
-        )
-      ).toBe(false)
       expect(
         canParcelTransitionTo(
           ParcelStatus.ArrivedAtOriginHub,
@@ -1126,12 +1114,6 @@ describe('Parcel State Machine Matrix', () => {
       ).toBe(true)
       expect(
         canParcelTransitionTo(
-          ParcelStatus.ArrivedAtOriginHub,
-          ParcelStatus.DepartedFromOriginHub
-        )
-      ).toBe(true)
-      expect(
-        canParcelTransitionTo(
           ParcelStatus.DepartedFromOriginHub,
           ParcelStatus.ArrivedAtHub
         )
@@ -1170,16 +1152,6 @@ describe('Parcel State Machine Matrix', () => {
     test('does not throw an error on valid transition', () => {
       expect(() => {
         assertParcelTransition(
-          ParcelStatus.PendingPickup,
-          ParcelStatus.ReadyForPickup,
-          'TRK-12345'
-        )
-        assertParcelTransition(
-          ParcelStatus.PendingPickup,
-          ParcelStatus.Rejected,
-          'TRK-12345'
-        )
-        assertParcelTransition(
           ParcelStatus.ReadyForPickup,
           ParcelStatus.PickedUp,
           'TRK-12345'
@@ -1192,16 +1164,6 @@ describe('Parcel State Machine Matrix', () => {
         assertParcelTransition(
           ParcelStatus.PickedUp,
           ParcelStatus.ArrivedAtOriginHub,
-          'TRK-12345'
-        )
-        assertParcelTransition(
-          ParcelStatus.ArrivedAtOriginHub,
-          ParcelStatus.Sorting,
-          'TRK-12345'
-        )
-        assertParcelTransition(
-          ParcelStatus.ArrivedAtOriginHub,
-          ParcelStatus.DepartedFromOriginHub,
           'TRK-12345'
         )
         assertParcelTransition(
@@ -1316,15 +1278,6 @@ describe('Parcel State Machine Matrix', () => {
   })
 
   describe('Parcel Event Description Generator', () => {
-    test('generates correct description for PendingPickup', () => {
-      const desc = generateParcelEventDescription({
-        status: ParcelStatus.PendingPickup
-      })
-      expect(desc).toBe(
-        'Parcel order created. Awaiting package preparation by the merchant.'
-      )
-    })
-
     test('generates correct description for ReadyForPickup', () => {
       const desc = generateParcelEventDescription({
         status: ParcelStatus.ReadyForPickup

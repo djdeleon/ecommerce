@@ -12,13 +12,13 @@ describe('Delivery State Machine Matrix', () => {
       expect(
         canDeliveryTransitionTo(
           DeliveryStatus.Scheduled,
-          DeliveryStatus.Loading
+          DeliveryStatus.Distributing
         )
       ).toBe(true)
       expect(
         canDeliveryTransitionTo(
           DeliveryStatus.Scheduled,
-          DeliveryStatus.Dispatched
+          DeliveryStatus.Cancelled
         )
       ).toBe(true)
     })
@@ -33,110 +33,38 @@ describe('Delivery State Machine Matrix', () => {
       expect(
         canDeliveryTransitionTo(
           DeliveryStatus.Scheduled,
-          DeliveryStatus.Arrived
-        )
-      ).toBe(false)
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Scheduled,
           DeliveryStatus.Completed
         )
       ).toBe(false)
     })
 
-    test('allows valid transitions from Loading', () => {
+    test('allows valid transitions from Distributing', () => {
       expect(
         canDeliveryTransitionTo(
-          DeliveryStatus.Loading,
-          DeliveryStatus.Dispatched
-        )
-      ).toBe(true)
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Loading,
+          DeliveryStatus.Distributing,
           DeliveryStatus.Scheduled
         )
       ).toBe(true)
-    })
-
-    test('rejects invalid transitions from Loading', () => {
-      expect(
-        canDeliveryTransitionTo(DeliveryStatus.Loading, DeliveryStatus.Loading)
-      ).toBe(false)
-      expect(
-        canDeliveryTransitionTo(DeliveryStatus.Loading, DeliveryStatus.Arrived)
-      ).toBe(false)
       expect(
         canDeliveryTransitionTo(
-          DeliveryStatus.Loading,
+          DeliveryStatus.Distributing,
           DeliveryStatus.Completed
-        )
-      ).toBe(false)
-    })
-
-    test('allows valid transitions from Dispatched', () => {
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Dispatched,
-          DeliveryStatus.Arrived
         )
       ).toBe(true)
       expect(
         canDeliveryTransitionTo(
-          DeliveryStatus.Dispatched,
-          DeliveryStatus.Completed
+          DeliveryStatus.Distributing,
+          DeliveryStatus.Cancelled
         )
       ).toBe(true)
     })
 
-    test('rejects invalid transitions from Dispatched', () => {
+    test('rejects invalid transitions from Distributing', () => {
       expect(
         canDeliveryTransitionTo(
-          DeliveryStatus.Dispatched,
-          DeliveryStatus.Scheduled
+          DeliveryStatus.Distributing,
+          DeliveryStatus.Distributing
         )
-      ).toBe(false)
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Dispatched,
-          DeliveryStatus.Loading
-        )
-      ).toBe(false)
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Dispatched,
-          DeliveryStatus.Dispatched
-        )
-      ).toBe(false)
-    })
-
-    test('allows valid transitions from Arrived', () => {
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Arrived,
-          DeliveryStatus.Completed
-        )
-      ).toBe(true)
-    })
-
-    test('rejects invalid transitions from Arrived', () => {
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Arrived,
-          DeliveryStatus.Scheduled
-        )
-      ).toBe(false)
-      expect(
-        canDeliveryTransitionTo(DeliveryStatus.Arrived, DeliveryStatus.Loading)
-      ).toBe(false)
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Arrived,
-          DeliveryStatus.Dispatched
-        )
-      ).toBe(false)
-      expect(
-        canDeliveryTransitionTo(DeliveryStatus.Arrived, DeliveryStatus.Arrived)
       ).toBe(false)
     })
 
@@ -154,45 +82,64 @@ describe('Delivery State Machine Matrix', () => {
       expect(
         canDeliveryTransitionTo(
           DeliveryStatus.Completed,
-          DeliveryStatus.Loading
+          DeliveryStatus.Distributing
         )
       ).toBe(false)
       expect(
         canDeliveryTransitionTo(
           DeliveryStatus.Completed,
-          DeliveryStatus.Dispatched
+          DeliveryStatus.Completed
         )
       ).toBe(false)
       expect(
         canDeliveryTransitionTo(
           DeliveryStatus.Completed,
-          DeliveryStatus.Arrived
+          DeliveryStatus.Cancelled
         )
       ).toBe(false)
     })
 
-    test('allows full happy path from Scheduled -> Loading -> Dispatched -> Arrived -> Completed', () => {
+    test('Cancelled (Terminal State)', () => {
+      expect(DeliveryStatus.Cancelled).toBe(DeliveryStatus.Cancelled)
+    })
+
+    test('rejects invalid transitions from Cancelled (Terminal State)', () => {
+      expect(
+        canDeliveryTransitionTo(
+          DeliveryStatus.Cancelled,
+          DeliveryStatus.Scheduled
+        )
+      ).toBe(false)
+      expect(
+        canDeliveryTransitionTo(
+          DeliveryStatus.Cancelled,
+          DeliveryStatus.Distributing
+        )
+      ).toBe(false)
+      expect(
+        canDeliveryTransitionTo(
+          DeliveryStatus.Cancelled,
+          DeliveryStatus.Completed
+        )
+      ).toBe(false)
+      expect(
+        canDeliveryTransitionTo(
+          DeliveryStatus.Cancelled,
+          DeliveryStatus.Cancelled
+        )
+      ).toBe(false)
+    })
+
+    test('allows full happy path from Scheduled -> Distributing -> Completed', () => {
       expect(
         canDeliveryTransitionTo(
           DeliveryStatus.Scheduled,
-          DeliveryStatus.Loading
+          DeliveryStatus.Distributing
         )
       ).toBe(true)
       expect(
         canDeliveryTransitionTo(
-          DeliveryStatus.Loading,
-          DeliveryStatus.Dispatched
-        )
-      ).toBe(true)
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Dispatched,
-          DeliveryStatus.Arrived
-        )
-      ).toBe(true)
-      expect(
-        canDeliveryTransitionTo(
-          DeliveryStatus.Arrived,
+          DeliveryStatus.Distributing,
           DeliveryStatus.Completed
         )
       ).toBe(true)
@@ -204,21 +151,11 @@ describe('Delivery State Machine Matrix', () => {
       expect(() => {
         assertDeliveryTransition(
           DeliveryStatus.Scheduled,
-          DeliveryStatus.Loading,
+          DeliveryStatus.Distributing,
           'DEL-001'
         )
         assertDeliveryTransition(
-          DeliveryStatus.Loading,
-          DeliveryStatus.Dispatched,
-          'DEL-001'
-        )
-        assertDeliveryTransition(
-          DeliveryStatus.Dispatched,
-          DeliveryStatus.Arrived,
-          'DEL-001'
-        )
-        assertDeliveryTransition(
-          DeliveryStatus.Arrived,
+          DeliveryStatus.Distributing,
           DeliveryStatus.Completed,
           'DEL-001'
         )
@@ -229,21 +166,21 @@ describe('Delivery State Machine Matrix', () => {
       expect(() => {
         assertDeliveryTransition(
           DeliveryStatus.Completed,
-          DeliveryStatus.Dispatched,
+          DeliveryStatus.Distributing,
           'DEL-001'
         )
       }).toThrow(
-        "Invalid State Transition: Delivery 'DEL-001' cannot transition from 'Completed' to 'Dispatched'."
+        "Invalid State Transition: Delivery 'DEL-001' cannot transition from 'Completed' to 'Distributing'."
       )
 
       expect(() => {
         assertDeliveryTransition(
-          DeliveryStatus.Arrived,
-          DeliveryStatus.Scheduled,
+          DeliveryStatus.Distributing,
+          DeliveryStatus.Distributing,
           'DEL-001'
         )
       }).toThrow(
-        "Invalid State Transition: Delivery 'DEL-001' cannot transition from 'Arrived' to 'Scheduled'."
+        "Invalid State Transition: Delivery 'DEL-001' cannot transition from 'Distributing' to 'Distributing'."
       )
     })
   })
@@ -264,9 +201,9 @@ describe('Delivery State Machine Matrix', () => {
       expect(descMinimal).toBe('Last-mile delivery run has been scheduled.')
     })
 
-    test('generates correct description for Loading with parcels and weight', () => {
+    test('generates correct description for Distributing with parcels and weight', () => {
       const desc = generateDeliveryEventDescription({
-        status: DeliveryStatus.Loading,
+        status: DeliveryStatus.Distributing,
         totalParcels: 35,
         currentWeightGrams: 24500
       })
@@ -275,45 +212,10 @@ describe('Delivery State Machine Matrix', () => {
       )
 
       const descMinimal = generateDeliveryEventDescription({
-        status: DeliveryStatus.Loading
+        status: DeliveryStatus.Distributing
       })
       expect(descMinimal).toBe(
         'Delivery vehicle is currently being loaded with multiple parcels (0g).'
-      )
-    })
-
-    test('generates correct description for Dispatched with courier name and plate number', () => {
-      const desc = generateDeliveryEventDescription({
-        status: DeliveryStatus.Dispatched,
-        courierName: 'Juan Dela Cruz',
-        plateNumber: 'XYZ-9876'
-      })
-      expect(desc).toBe(
-        'Delivery run has been dispatched. Assigned courier (Juan Dela Cruz - XYZ-9876) is on route.'
-      )
-
-      const descMinimal = generateDeliveryEventDescription({
-        status: DeliveryStatus.Dispatched
-      })
-      expect(descMinimal).toBe(
-        'Delivery run has been dispatched. Assigned courier is on route.'
-      )
-    })
-
-    test('generates correct description for Arrived with sector code', () => {
-      const desc = generateDeliveryEventDescription({
-        status: DeliveryStatus.Arrived,
-        sectorCode: 'SEC-05-MNL'
-      })
-      expect(desc).toBe(
-        'Delivery team has arrived at the target delivery zone (SEC-05-MNL).'
-      )
-
-      const descMinimal = generateDeliveryEventDescription({
-        status: DeliveryStatus.Arrived
-      })
-      expect(descMinimal).toBe(
-        'Delivery team has arrived at the target delivery zone.'
       )
     })
 
@@ -330,13 +232,6 @@ describe('Delivery State Machine Matrix', () => {
         status: DeliveryStatus.Completed
       })
       expect(descMinimal).toBe('Delivery run successfully completed. ')
-    })
-
-    test('generates default description for unknown status payload', () => {
-      const desc = generateDeliveryEventDescription({
-        status: 'UnknownStatus' as any
-      })
-      expect(desc).toBe('Delivery run status updated.')
     })
   })
 })

@@ -1,10 +1,10 @@
 import { FastifyReply, FastifyRequest } from 'fastify'
 
-export async function requireFacility(
+export async function facilityGuard(
   request: FastifyRequest,
   reply: FastifyReply
 ) {
-  const manager = (request as any).user
+  const manager = request.user
   const facilityId = manager?.assignedFacilityId
 
   if (!facilityId) {
