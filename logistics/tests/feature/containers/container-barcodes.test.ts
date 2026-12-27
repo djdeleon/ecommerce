@@ -60,6 +60,7 @@ describe('Container Barcode Domain', () => {
         status: ContainerStatus.Open,
         totalWeightGrams: 1000,
         totalVolumeCbm: 0.5,
+        totalDeclaredValue: 100.0,
         totalParcels: 5
       }
 

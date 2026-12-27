@@ -11,7 +11,8 @@ import {
   Sector,
   User,
   Barangay,
-  Container
+  Container,
+  ManifestStatus
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import { beforeEach, describe, expect, test } from 'vitest'
@@ -24,7 +25,7 @@ import { createUser } from '#factory/user.factory.js'
 import { createCourier, createParcel } from '#factory'
 import { createManifest } from '#factory/manifest.factory.js'
 import crypto from 'crypto'
-import { sortingBatches } from '#modules/fulfillment-sortation/paths/sorting-batch.path.js'
+import { sortingBatches } from '#modules/sorting-batches/paths.js'
 import { fleetTransports } from '#modules/fleet-transports/paths.js'
 import {
   infrastructureMarMnl,
@@ -34,13 +35,14 @@ import {
 import { createContainerBarcode } from '#factory/containers.factory.js'
 import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
 import { generateDeliveryCode } from '#modules/deliveries/service.js'
+import { generateLinehaulCode } from '#modules/linehaul/service.js'
 
 describe('Parcel Domain', () => {
   let app: FastifyInstance
   let marikina: LocalBranchFacilityData
   let selectedMarikinaSector: Sector
   let selectedMarikinaVehicle: PhysicalVehicle
-  let selectedMarikinaContainer: Container
+  let selectedMarikinaContainerForManila: Container
   let selectedMarikinaCourier: User
   let selectedMarikinaBarangaySector: Barangay
   let networkLeg: NetworkLeg
@@ -60,7 +62,7 @@ describe('Parcel Domain', () => {
     selectedMarikinaBarangaySector =
       originFacility.localBranchSector.barangays[0]
     selectedMarikinaVehicle = originFacility.vehicles[0]
-    selectedMarikinaContainer = originFacility.containers[0]
+    selectedMarikinaContainerForManila = originFacility.containersForManila[0]
     selectedMarikinaCourier = originFacility.couriers[0]
     networkLeg = networkLegRoute
 
@@ -130,7 +132,6 @@ describe('Parcel Domain', () => {
       })
 
       const body = response.json()
-      console.log({ body })
 
       expect(response.statusCode).toBe(201)
       expect(body.message).toBe('Parcel created successfully.')
@@ -501,20 +502,24 @@ describe('Parcel Domain', () => {
       })
     })
 
-    describe('State Transition: PickedUp', () => {
-      test('PATCH /api/v1/parcels/:trackingNumber/picked-up: successfully transitions a ReadyForPickup parcel to PickedUp', async () => {
+    describe('State Transition: PickUp', () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/pick-up: successfully transitions a ReadyForPickup parcel to PickUp', async () => {
         const { courier } = await createCourier(app, {
           currentFacilityId: marikina.id
         })
 
         const { parcelIds } = await createManifest(app, {
           facilityId: marikina.id,
+          manifestOverrides: {
+            status: ManifestStatus.Accumulating
+          },
           parcelOverrides: {
             status: ParcelStatus.ReadyForPickup,
             originSectorId: selectedMarikinaSector.id,
             destinationSectorId: selectedManilaSector.id,
             originFacilityId: marikina.id,
-            destinationFacilityId: manila.id
+            destinationFacilityId: manila.id,
+            parcelAmount: 1
           },
           fleetTransportOverrides: { courierId: courier.id }
         })
@@ -544,7 +549,7 @@ describe('Parcel Domain', () => {
         expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.PickedUp)
       })
 
-      test('PATCH /api/v1/parcels/:trackingNumber/picked-up: blocks invalid transition from illegal states', async () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/pick-up: blocks invalid transition from illegal states', async () => {
         const parcel = await createParcel(app, {
           status: ParcelStatus.Delivered,
           originSectorId: selectedMarikinaSector.id,
@@ -555,7 +560,7 @@ describe('Parcel Domain', () => {
 
         const response = await app.inject({
           method: 'PATCH',
-          url: parcels.pickedUp(parcel.trackingNumber),
+          url: parcels.pickUp(parcel.trackingNumber),
           headers
         })
 
@@ -569,7 +574,7 @@ describe('Parcel Domain', () => {
     })
 
     describe('State Transition: ArrivedAtOriginHub ; Triggered By: Manifest Arrive Endpoint', () => {
-      test('PATCH /api/v1/fleet-transports/:id/arrive: successfully transitions attached PickedUp parcels to ArrivedAtOriginHub', async () => {
+      test('PATCH /api/v1/fleet-transports/:id/arrive: successfully transitions attached PickUp parcels to ArrivedAtOriginHub', async () => {
         const { fleetTransport, parcelIds } = await createManifest(app, {
           parcelOverrides: {
             parcelAmount: 1,
@@ -613,7 +618,7 @@ describe('Parcel Domain', () => {
     })
 
     describe('State Transition: Offloaded', () => {
-      test('PATCH /api/v1/parcels/:trackingNumber/offloaded: successfully transitions an ArrivedAtOriginHub parcel to Offloaded', async () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/offload: successfully transitions an ArrivedAtOriginHub parcel to Offloaded', async () => {
         const parcel = await createParcel(app, {
           status: ParcelStatus.ArrivedAtOriginHub,
           originSectorId: selectedMarikinaSector.id,
@@ -644,7 +649,7 @@ describe('Parcel Domain', () => {
         expect(dbParcel.parcelLogs[0].status).toBe(ParcelStatus.Offloaded)
       })
 
-      test('PATCH /api/v1/parcels/:trackingNumber/offloaded: blocks invalid transition from illegal states', async () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/offload: blocks invalid transition from illegal states', async () => {
         const parcel = await createParcel(app, {
           status: ParcelStatus.Booked,
           originSectorId: selectedMarikinaSector.id,
@@ -655,7 +660,7 @@ describe('Parcel Domain', () => {
 
         const response = await app.inject({
           method: 'PATCH',
-          url: parcels.offloaded(parcel.trackingNumber),
+          url: parcels.offload(parcel.trackingNumber),
           headers
         })
 
@@ -681,7 +686,7 @@ describe('Parcel Domain', () => {
           })
 
           await createContainerBarcode(app, {
-            containerId: selectedMarikinaContainer.id,
+            containerId: selectedMarikinaContainerForManila.id,
             sortingBatchId: sortingBatch.id
           })
 
@@ -802,7 +807,7 @@ describe('Parcel Domain', () => {
 
             const activeContainerBarcode = await createContainerBarcode(app, {
               code: 'MB-STAFF-001',
-              containerId: selectedMarikinaContainer.id,
+              containerId: selectedMarikinaContainerForManila.id,
               sortingBatchId: sortingBatch.id,
               status: ContainerStatus.Open
             })
@@ -972,6 +977,14 @@ describe('Parcel Domain', () => {
           }
         })
 
+        await app.prisma.linehaul.create({
+          data: {
+            facilityId: marikina.id,
+            code: await generateLinehaulCode(app),
+            fleetTransportId: fleetTransport.id
+          }
+        })
+
         // Link parcel to this fleet transport / dispatch action
         await app.prisma.containerBarcode.updateMany({
           where: { id: parcel.containerBarcodeId ?? undefined },
@@ -985,6 +998,7 @@ describe('Parcel Domain', () => {
         })
 
         const body = response.json()
+        console.log(body)
 
         expect(response.statusCode).toBe(200)
 
@@ -1004,7 +1018,7 @@ describe('Parcel Domain', () => {
       test('PATCH /api/v1/parcels/:trackingNumber/bag/:containerBarcodeId: successfully assigns a parcel to a container and transitions to Bagged', async () => {
         const activeContainerBarcode = await createContainerBarcode(app, {
           code: 'MB-BAG-ENDPOINT-01',
-          containerId: selectedMarikinaContainer.id,
+          containerId: selectedMarikinaContainerForManila.id,
           status: ContainerStatus.Open
         })
 
@@ -1058,7 +1072,7 @@ describe('Parcel Domain', () => {
     })
 
     describe('State Transition: Bagged (Staff Trigger)', () => {
-      test.only('PATCH /api/v1/parcels/:trackingNumber/delivery/:deliveryId: successfully assigns a parcel to a delivery and transitions to Bagged', async () => {
+      test('PATCH /api/v1/parcels/:trackingNumber/delivery/:deliveryId: successfully assigns a parcel to a delivery and transitions to Bagged', async () => {
         const delivery = await app.prisma.delivery.create({
           data: {
             sectorId: selectedMarikinaSector.id,
@@ -1355,7 +1369,6 @@ describe('Parcel Domain', () => {
     })
 
     const data = response.json().data
-    console.log(response.json())
 
     const trackingNumberData = await app.prisma.trackingNumber.findFirstOrThrow(
       {
@@ -1426,7 +1439,7 @@ describe('Parcel Domain', () => {
 
   //   const response = await app.inject({
   //     method: 'PATCH',
-  //     url: `/ jnt / parcels / ${ parcel.id }/picked-up`,
+  //     url: `/ jnt / parcels / ${ parcel.id }/pick-up`,
   //     headers: authHeaders
   //   })
 

@@ -102,8 +102,6 @@ export async function getOrCreateActiveContainerBarcode(
     })
   }
 
-  console.log({ containerBarcode })
-
   return containerBarcode
 }
 

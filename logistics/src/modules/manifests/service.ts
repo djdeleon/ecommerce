@@ -17,11 +17,11 @@ import {
   CreateManifestBody,
   UpdateManifestBody
 } from './schema.js'
-import { queueAllocatorManifest } from './utils/queue-allocator.js'
 import {
   calculateOsrmRoundtripRoute,
   CoordinatePoint
 } from '#modules/routing/service.js'
+import { allocateParcels } from '#modules/parcels/utils/allocate-parcels.js'
 
 export async function generateManifestCode(
   handler: Prisma.TransactionClient | FastifyInstance
@@ -903,7 +903,7 @@ export async function allocateManifest(
       totalDeclaredValue,
       totalParcels,
       allocatedParcels
-    } = queueAllocatorManifest(originParcels, motorcycle)
+    } = allocateParcels(originParcels, motorcycle)
 
     const maxWeight = motorcycle.vehicleProfile.maxWeightCapacityG
     const maxVolume =

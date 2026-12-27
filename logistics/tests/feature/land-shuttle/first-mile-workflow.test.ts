@@ -6,9 +6,7 @@ import {
   FleetTransportType,
   ContainerStatus,
   HandoffType,
-  Barangay,
   Container,
-  NetworkLeg,
   PhysicalVehicle,
   Sector,
   User,
@@ -37,34 +35,24 @@ describe('First Mile Phase', () => {
     let marikina: LocalBranchFacilityData
     let selectedMarikinaSector: Sector
     let selectedMarikinaVehicle: PhysicalVehicle
-    let selectedMarikinaContainer: Container
+    let selectedMarikinaContainerForManila: Container
     let selectedMarikinaCourier: User
-    let selectedMarikinaBarangaySector: Barangay
-    let networkLeg: NetworkLeg
     let manila: MegaGatewayFacilityData
-    let selectedManilaSector: Sector
-    let selectedManilaBarangaySector: Barangay
     let headers: Record<string, string> = {}
 
     beforeEach(async () => {
       app = globalThis.app
 
-      const { originFacility, destinationFacility, networkLegRoute } =
+      const { originFacility, destinationFacility } =
         await infrastructureMarMnl(app)
 
       marikina = originFacility
       selectedMarikinaSector = originFacility.localBranchSector
-      selectedMarikinaBarangaySector =
-        originFacility.localBranchSector.barangays[0]
       selectedMarikinaVehicle = originFacility.vehicles[0]
-      selectedMarikinaContainer = originFacility.containers[0]
+      selectedMarikinaContainerForManila = originFacility.containersForManila[0]
       selectedMarikinaCourier = originFacility.couriers[0]
-      networkLeg = networkLegRoute
 
       manila = destinationFacility
-      selectedManilaSector = destinationFacility.megaGatewaySector
-      selectedManilaBarangaySector =
-        destinationFacility.megaGatewaySector.barangays[0]
       headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
     })
 
@@ -97,34 +85,23 @@ describe('First Mile Phase', () => {
         headers: { 'x-api-key': client.apiKey }
       })
       const readyForPickupBody = readyForPickupResponse.json()
-      expect(readyForPickupBody.data.status).toBe(ParcelStatus.ReadyForPickup) // For Manifest Queue
+      expect(readyForPickupBody.data.status).toBe(ParcelStatus.ReadyForPickup)
 
-      const manifestIndexResponse = await app.inject({
-        method: 'GET',
-        url: manifests.index,
-        headers
-      })
-      const manifestIndexBody = manifestIndexResponse.json()
-      expect(manifestIndexBody.data.queue).toHaveLength(1)
-      const selectedManifestQueue = manifestIndexBody.data.queue[0]
-      const manifestQueuePayload = {
-        sectorId: selectedManifestQueue.originSectorId,
+      const manifestStorePayload = {
+        sectorId: selectedMarikinaSector.id,
         courierId: selectedMarikinaCourier.id,
-        vehicleId: selectedManifestQueue.selectedVehicle.id,
-        totalWeightGrams: selectedManifestQueue.totalWeightGrams,
-        totalVolumeCbm: selectedManifestQueue.totalVolumeCbm,
-        totalParcels: selectedManifestQueue.parcelIds.length,
+        vehicleId: selectedMarikinaVehicle.id,
         scheduledTime: new Date().toISOString(),
-        parcelIds: selectedManifestQueue.parcelIds
+        parcelIds: [parcel.id]
       }
-
       const manifestStoreResponse = await app.inject({
         method: 'POST',
         url: manifests.store,
         headers,
-        body: manifestQueuePayload
+        body: manifestStorePayload
       })
       const manifestStoreBody = manifestStoreResponse.json()
+
       const manifest = manifestStoreBody.data
       const selectedVehicleId = manifestStoreBody.data.fleetTransport.vehicleId
 
@@ -226,7 +203,7 @@ describe('First Mile Phase', () => {
        * Manual Sorting
        */
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: selectedMarikinaContainer.id
+        containerId: selectedMarikinaContainerForManila.id
       })
 
       const parcelBagResponse = await app.inject({
@@ -254,8 +231,8 @@ describe('First Mile Phase', () => {
       /**
        * First Mile Transition to Mid Mile
        */
-      const payload = {
-        networkLegId: networkLeg.id,
+      const linehaulStorePayload = {
+        connectedToFacilityId: manila.id,
         courierId: selectedMarikinaCourier.id,
         vehicleId: selectedMarikinaVehicle.id,
         scheduledTime: new Date().toISOString(),
@@ -265,7 +242,7 @@ describe('First Mile Phase', () => {
         method: 'POST',
         url: linehauls.store,
         headers,
-        body: payload
+        body: linehaulStorePayload
       })
       const linehaulStoreBody = linehaulStoreResponse.json()
 

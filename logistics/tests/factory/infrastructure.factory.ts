@@ -655,6 +655,40 @@ async function distributionCenterFacility(
     facilityId: distributionCenter.id
   })
 
+  await createNetworkLeg(fastify, {
+    sourceFacilityId: distributionCenter.id,
+    destinationFacilityId: parentId,
+    laneCode: 'LEG-PAR-MNL',
+    distanceMtr: 10000,
+    vehicleProfile: VehicleType.Truck,
+    baseTransitDuration: 3600,
+    mode: TransitMode.HighwayLinehaul,
+    route: {
+      type: 'LineString',
+      coordinates: [
+        [120, 14],
+        [121, 15]
+      ]
+    }
+  })
+
+  await createNetworkLeg(fastify, {
+    sourceFacilityId: parentId,
+    destinationFacilityId: distributionCenter.id,
+    laneCode: 'LEG-MNL-PAR',
+    distanceMtr: 10000,
+    vehicleProfile: VehicleType.Truck,
+    baseTransitDuration: 3600,
+    mode: TransitMode.LandShuttle,
+    route: {
+      type: 'LineString',
+      coordinates: [
+        [120, 14],
+        [121, 15]
+      ]
+    }
+  })
+
   const megaGatewayProfile = await fastify.prisma.vehicleProfile.create({
     data: {
       brand: 'Mitsubishi',

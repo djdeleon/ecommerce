@@ -20,5 +20,6 @@ export async function clientApiKeyAuth(req: FastifyRequest, rep: FastifyReply) {
       .send({ error: 'Unauthorized: Invalid or deactivated API Client.' })
   }
 
-  ;(req as any).clientId = client.id
+  req.clientId = client.id
+  req.apiKey = apiKey
 }

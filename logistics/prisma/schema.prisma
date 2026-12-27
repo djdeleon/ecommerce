@@ -241,6 +241,7 @@ model Facility {
   vehicles               PhysicalVehicle[]
   users                  User[]
   sortingBatches         SortingBatch[]
+  linehauls              Linehaul[]
   schedule               FacilitySchedule?
   currentContainers      Container[]          @relation("CurrentContainer") // physical containers in the facility
   nextContainers         Container[]          @relation("NextContainer")    // physical containers in the facility that points to its connected facility
@@ -412,6 +413,9 @@ model ManifestLog {
 
 model Linehaul {
   id                     Int                   @id @default(autoincrement())
+  
+  facilityId             Int                   @map("facility_id")
+  facility               Facility              @relation(fields: [facilityId], references: [id], onDelete: Cascade)
 
   fleetTransportId       Int                   @unique @map("fleet_transport_id")
   fleetTransport         FleetTransport        @relation(fields: [fleetTransportId], references: [id], onDelete: Restrict)

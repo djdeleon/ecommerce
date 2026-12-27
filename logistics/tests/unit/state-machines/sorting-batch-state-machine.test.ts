@@ -4,7 +4,7 @@ import {
   assertSortingBatchTransition,
   canSortingBatchTransitionTo,
   generateSortingBatchEventDescription
-} from '#modules/fulfillment-sortation/states/sorting-batch.state.js'
+} from '#modules/sorting-batches/state-machine.js'
 
 describe('Sorting Batch State Machine Matrix', () => {
   describe('canSortingBatchTransitionTo()', () => {

@@ -220,6 +220,7 @@ CREATE TABLE "manifest_logs" (
 -- CreateTable
 CREATE TABLE "linehauls" (
     "id" SERIAL NOT NULL,
+    "facility_id" INTEGER NOT NULL,
     "fleet_transport_id" INTEGER NOT NULL,
     "code" TEXT NOT NULL,
     "status" "LinehaulStatus" NOT NULL DEFAULT 'scheduled',
@@ -729,6 +730,9 @@ ALTER TABLE "manifests" ADD CONSTRAINT "manifests_fleet_transport_id_fkey" FOREI
 
 -- AddForeignKey
 ALTER TABLE "manifest_logs" ADD CONSTRAINT "manifest_logs_manifest_id_fkey" FOREIGN KEY ("manifest_id") REFERENCES "manifests"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "linehauls" ADD CONSTRAINT "linehauls_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "linehauls" ADD CONSTRAINT "linehauls_fleet_transport_id_fkey" FOREIGN KEY ("fleet_transport_id") REFERENCES "fleet_transports"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

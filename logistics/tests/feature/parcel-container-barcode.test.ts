@@ -5,10 +5,8 @@ import {
   MegaGatewayFacilityData,
   infrastructureMarMnl
 } from '#factory/infrastructure.factory.js'
-import { createManifest } from '#factory/manifest.factory.js'
 import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
 import { generateContainerBarcodeCode } from '#modules/containers/services/container-barcode.service.js'
-import { linehauls } from '#modules/linehaul/paths.js'
 import { generateManifestCode } from '#modules/manifests/service.js'
 import { parcels } from '#modules/parcels/paths.js'
 import {
@@ -16,7 +14,6 @@ import {
   PhysicalVehicle,
   Container,
   User,
-  Barangay,
   NetworkLeg,
   ContainerStatus,
   ParcelStatus,
@@ -31,13 +28,10 @@ describe('Parcel and ContainerBarcode Interaction', () => {
   let marikina: LocalBranchFacilityData
   let selectedMarikinaSector: Sector
   let selectedMarikinaVehicle: PhysicalVehicle
-  let selectedMarikinaContainer: Container
+  let selectedMarikinaContainerForManila: Container
   let selectedMarikinaCourier: User
-  let selectedMarikinaBarangaySector: Barangay
   let networkLeg: NetworkLeg
   let manila: MegaGatewayFacilityData
-  let selectedManilaSector: Sector
-  let selectedManilaBarangaySector: Barangay
   let headers: Record<string, string> = {}
 
   beforeEach(async () => {
@@ -48,21 +42,16 @@ describe('Parcel and ContainerBarcode Interaction', () => {
 
     marikina = originFacility
     selectedMarikinaSector = originFacility.localBranchSector
-    selectedMarikinaBarangaySector =
-      originFacility.localBranchSector.barangays[0]
     selectedMarikinaVehicle = originFacility.vehicles[0]
-    selectedMarikinaContainer = originFacility.containers[0]
+    selectedMarikinaContainerForManila = originFacility.containersForManila[0]
     selectedMarikinaCourier = originFacility.couriers[0]
     networkLeg = networkLegRoute
 
     manila = destinationFacility
-    selectedManilaSector = destinationFacility.megaGatewaySector
-    selectedManilaBarangaySector =
-      destinationFacility.megaGatewaySector.barangays[0]
     headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
   })
 
-  test.only('should successfully batch multiple parcels into a container and seal it', async () => {
+  test('should successfully batch multiple parcels into a container and seal it', async () => {
     const fleetTransport = await app.prisma.fleetTransport.create({
       data: {
         facilityId: marikina.id,
@@ -87,7 +76,7 @@ describe('Parcel and ContainerBarcode Interaction', () => {
     })
 
     const containerBarcode = await createContainerBarcode(app, {
-      containerId: selectedMarikinaContainer.id,
+      containerId: selectedMarikinaContainerForManila.id,
       code: await generateContainerBarcodeCode(app, marikina.id),
       status: ContainerStatus.Open
     })
@@ -218,24 +207,15 @@ describe('Parcel and ContainerBarcode Interaction', () => {
       expect(dbParcel.status).toBe(ParcelStatus.Bagged)
       expect(dbParcel.containerBarcodeId).toBe(containerBarcode.id)
     }
-
-    const response = await app.inject({
-      method: 'GET',
-      url: linehauls.index,
-      headers
-    })
-
-    const body = response.json()
-    console.log(body)
   })
 
-  test.skip('should successfully batch multiple parcels into 3 separate container barcodes and seal them', async () => {
+  test('should successfully batch multiple parcels into 3 separate container barcodes and seal them', async () => {
     const numberOfContainers = 3
     const parcelsPerContainer = 3
 
     for (let i = 0; i < numberOfContainers; i++) {
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: selectedMarikinaContainer.id,
+        containerId: selectedMarikinaContainerForManila.id,
         code: await generateContainerBarcodeCode(app, marikina.id),
         status: ContainerStatus.Open
       })
@@ -309,14 +289,5 @@ describe('Parcel and ContainerBarcode Interaction', () => {
         expect(dbParcel.containerBarcodeId).toBe(containerBarcode.id)
       }
     }
-
-    const response = await app.inject({
-      method: 'GET',
-      url: linehauls.index,
-      headers
-    })
-
-    const body = response.json()
-    console.log(body)
   })
 })

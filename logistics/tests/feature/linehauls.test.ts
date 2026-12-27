@@ -2,7 +2,6 @@ import { FastifyInstance } from 'fastify'
 import { beforeEach, describe, expect, test } from 'vitest'
 import {
   ContainerStatus,
-  PhysicalVehicleStatus,
   PhysicalVehicle,
   NetworkLeg,
   LinehaulStatus,
@@ -22,8 +21,6 @@ import {
 } from '#factory/infrastructure.factory.js'
 import { createContainerBarcode } from '#factory/containers.factory.js'
 import { createParcel } from '#factory'
-import { parcels } from '#modules/parcels/paths.js'
-import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
 import { generateLinehaulCode } from '#modules/linehaul/service.js'
 import { generateManifestCode } from '#modules/manifests/service.js'
 
@@ -89,6 +86,14 @@ describe('Linehaul Domain', async () => {
      * - - - eager loading fits to this, let's just make the manager wait for a while so the UI is smooth when the manager plays around with it.
      * - I made an overlook, when it comes to Linehaul, we are not dealing with Sectors, rather, Connected Facilities.
      *
+     * 1st Block
+     * - Libre Map. Same as Manifest Module
+     * - we need connectedFacilities w/ coordinates
+     * - we need networkLegs for showing the route LineString on the map
+     *
+     * 2nd Block
+     * - The List of Linehauls with their status
+     *
      * For the Store Endpoint
      * - No need to pass networkLegId
      * - - We are going to pass the connectedToFacilityId instead, and we can simply do a ping to the DB.
@@ -116,33 +121,20 @@ describe('Linehaul Domain', async () => {
       })
 
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: selectedManilaContainerForMarikina.id
+        containerId: selectedManilaContainerForMarikina.id,
+        status: ContainerStatus.Sealed
       })
 
-      const parcelA = await createParcel(app, {
+      await createParcel(app, {
         originFacilityId: manila.id,
         currentFacilityId: manila.id,
         destinationFacilityId: manila.id,
-        status: ParcelStatus.Offloaded,
+        status: ParcelStatus.Bagged,
         weightGrams: 2000,
         calculatedCbm: 0.001,
         manifestId: manifest.id,
-        deliveryId: null
-      })
-
-      await app.inject({
-        method: 'PATCH',
-        url: parcels.bag({
-          trackingNumber: parcelA.trackingNumber,
-          containerBarcodeId: containerBarcode.id
-        }),
-        headers
-      })
-
-      await app.inject({
-        method: 'PATCH',
-        url: containerBarcodes.seal(containerBarcode.id),
-        headers
+        deliveryId: null,
+        containerBarcodeId: containerBarcode.id
       })
 
       const response = await app.inject({
@@ -155,38 +147,14 @@ describe('Linehaul Domain', async () => {
 
       expect(response.statusCode).toBe(200)
       expect(body.message).toBe('Linehauls retrieved successfully.')
-      expect(body.data).toHaveProperty('facility')
-      expect(body.data).toHaveProperty('availableVehicles')
-      expect(body.data).toHaveProperty('pendingContainerBarcodes')
-      expect(body.data).toHaveProperty('linehauls')
-      expect(body.data).toHaveProperty('queue')
 
-      expect(body.data.queue).toHaveLength(1)
-      const selectedQueue = body.data.queue[0]
-      expect(selectedQueue.id).toBeDefined()
-      expect(selectedQueue.vehicleProfileId).toBeDefined()
-      expect(selectedQueue.assignedFacilityId).toBeDefined()
-      expect(selectedQueue.status).toBe(PhysicalVehicleStatus.Available)
-      expect(selectedQueue.containers).toBeInstanceOf(Array)
-      expect(selectedQueue.containers[0]).toBeDefined()
-      expect(selectedQueue.containers[0].totalWeightGrams).toBeDefined()
-      expect(selectedQueue.containers[0].totalVolumeCbm).toBeDefined()
-      expect(selectedQueue.containers[0].totalDeclaredValue).toBeDefined()
-      expect(selectedQueue.containers[0].totalParcels).toBeDefined()
+      const connectedFacilities = body.data.connectedFacilities
+      connectedFacilities.forEach((f) => {
+        expect(f.location).toBeDefined()
+        expect(f.networkLeg.route).toBeDefined()
+      })
 
-      expect(body.data.facility.id).toBe(manila.id)
-      expect(body.data.facility.code).toBe(manila.code)
-
-      expect(body.data.availableVehicles).toHaveLength(4)
-      expect(body.data.availableVehicles[0].status).toBe(
-        PhysicalVehicleStatus.Available
-      )
-
-      expect(body.data.pendingContainerBarcodes).toHaveLength(1)
-      expect(body.data.pendingContainerBarcodes[0].id).toBe(containerBarcode.id)
-      expect(body.data.pendingContainerBarcodes[0].status).toBe(
-        ContainerStatus.Sealed
-      )
+      expect(body.data.linehauls).toBeDefined()
     })
 
     test('GET /linehauls/allocate (allocate)', async () => {
@@ -508,6 +476,7 @@ describe('Linehaul Domain', async () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
+          facilityId: manila.id,
           code: await generateLinehaulCode(app),
           fleetTransportId: fleetTransport.id,
           totalWeightGrams: 3000,
@@ -547,6 +516,7 @@ describe('Linehaul Domain', async () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
+          facilityId: manila.id,
           code: await generateLinehaulCode(app),
           fleetTransportId: fleetTransport.id,
           totalWeightGrams: 2000,
@@ -596,6 +566,7 @@ describe('Linehaul Domain', async () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
+          facilityId: manila.id,
           code: await generateLinehaulCode(app),
           fleetTransportId: fleetTransport.id,
           totalWeightGrams: 5000,

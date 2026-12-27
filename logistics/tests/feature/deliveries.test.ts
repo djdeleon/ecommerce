@@ -109,6 +109,7 @@ describe('Delivery Domain', async () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
+          facilityId: marikina.id,
           fleetTransportId: fleetTransportLinehaul.id,
           code: await generateLinehaulCode(app.prisma)
         }

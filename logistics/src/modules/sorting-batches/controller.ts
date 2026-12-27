@@ -9,7 +9,7 @@ import {
   activeSortingBatch,
   completeSortingBatch,
   cancelSortingBatch
-} from '../services/sorting-batch.service.js'
+} from './service.js'
 import {
   type StoreSortingBatchBody,
   type ShowSortingBatchParams,
@@ -21,7 +21,7 @@ import {
   CompletedSortingBatchParams,
   CancelSortingBatchBody,
   CancelSortingBatchParams
-} from '../schemas/sorting-batch.schema.js'
+} from './schema.js'
 
 export async function indexSortingBatchHandler(
   request: FastifyRequest,

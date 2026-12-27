@@ -1,11 +1,6 @@
+import { generateCode } from '#modules/facilities/service.js'
 import { FacilityType, Prisma } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
-
-const generateCode = (name: string) =>
-  name
-    .replace(/[^A-Z0-9]/gi, '')
-    .substring(0, 6)
-    .toUpperCase()
 
 // async function generateGatewayCode(
 //   prisma: PrismaClient,
@@ -77,7 +72,11 @@ export async function createFacility(
     longitude = 121.0673907,
     latitude = 14.7787567,
     name = `Test Facility ${randomSuffix}`,
-    code = generateCode(name),
+    code = (await generateCode(
+      fastify.prisma,
+      overrides.type ?? FacilityType.MegaGateway,
+      name
+    )) ?? 'FSTFY',
     ...cleanOverrides
   } = overrides
 

@@ -1,6 +1,6 @@
 import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import { userAuth } from '#commons/middlewares/user-auth.js'
-import { sortingBatches } from '../paths/sorting-batch.path.js'
+import { sortingBatches } from './paths.js'
 import {
   StoreSortingBatchSchema,
   DeleteSortingBatchSchema,
@@ -10,7 +10,7 @@ import {
   ActiveSortingBatchSchema,
   CompleteSortingBatchSchema,
   CancelSortingBatchSchema
-} from '../schemas/sorting-batch.schema.js'
+} from './schema.js'
 import {
   storeSortingBatchHandler,
   deleteSortingBatchHandler,
@@ -21,11 +21,9 @@ import {
   activeSortingBatchHandler,
   completeSortingBatchHandler,
   cancelSortingBatchHandler
-} from '../controllers/sorting-batch.controller.js'
+} from './controller.js'
 
-export const sortingBatchRoutes: FastifyPluginAsyncTypebox = async (
-  fastify
-) => {
+export const routes: FastifyPluginAsyncTypebox = async (fastify) => {
   fastify.get(
     sortingBatches.index,
     { preHandler: [userAuth] },

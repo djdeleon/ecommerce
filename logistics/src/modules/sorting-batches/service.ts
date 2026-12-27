@@ -10,8 +10,8 @@ import {
   CancelSortingBatchBody,
   type StoreSortingBatchBody,
   type UpdateSortingBatchBody
-} from '../schemas/sorting-batch.schema.js'
-import { generateSortingBatchEventDescription } from '../states/sorting-batch.state.js'
+} from './schema.js'
+import { generateSortingBatchEventDescription } from './state-machine.js'
 import { getNextFacility } from '#modules/routing/service.js'
 import {
   generateContainerBarcodeCode,
@@ -25,7 +25,7 @@ const MAX_BAG_VOLUME_CBM = 0.03 // 30ltr limit
 const MAX_BAG_PARCELS = 50
 
 // [FACILITY_CODE]-[YYYYMMDD]-[SHIFT_CODE]-[SEQUENCE]
-export async function generateBatchCode(
+export async function generateSortingBatchCode(
   fastify: FastifyInstance,
   facilityId: number,
   shift: 'NIGHT' | 'MORNING'
@@ -59,7 +59,7 @@ export async function indexSortingBatch(fastify: FastifyInstance) {
     include: {
       facility: true,
       _count: {
-        select: { containerBarcodes: true, looseParcels: true }
+        select: { barcodes: true, looseParcels: true }
       }
     },
     orderBy: { createdAt: 'desc' }
@@ -76,7 +76,7 @@ export async function storeSortingBatch(
   data: StoreSortingBatchBody
 ) {
   const { startTime, endTime, cutOffTime, facilityId } = data
-  const code = await generateBatchCode(fastify, facilityId, 'NIGHT')
+  const code = await generateSortingBatchCode(fastify, facilityId, 'NIGHT')
 
   return await fastify.prisma.sortingBatch.create({
     data: {
@@ -94,7 +94,7 @@ export async function showSortingBatch(fastify: FastifyInstance, id: number) {
     where: { id },
     include: {
       facility: true,
-      containerBarcodes: true,
+      barcodes: true,
       looseParcels: true
     }
   })

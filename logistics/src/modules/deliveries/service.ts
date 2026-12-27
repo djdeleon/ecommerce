@@ -1,6 +1,5 @@
 import { FastifyInstance } from 'fastify'
 import {
-  ContainerStatus,
   CourierStatus,
   DeliveryStatus,
   FleetTransport,
@@ -22,11 +21,11 @@ import {
   assertDeliveryTransition,
   generateDeliveryEventDescription
 } from './state-machine.js'
-import { queueAllocatorDelivery } from './utils/queue-allocator.js'
 import {
   calculateOsrmRoundtripRoute,
   CoordinatePoint
 } from '#modules/routing/service.js'
+import { allocateParcels } from '#modules/parcels/utils/allocate-parcels.js'
 
 export async function generateDeliveryCode(
   handler: Prisma.TransactionClient | FastifyInstance
@@ -340,7 +339,7 @@ export async function storeDelivery(
       totalDeclaredValue,
       totalParcels,
       allocatedParcels
-    } = queueAllocatorDelivery(sectorParcels.destinationParcels, motorcycle)
+    } = allocateParcels(sectorParcels.destinationParcels, motorcycle)
 
     const delivery = await tx.delivery.create({
       data: {
@@ -919,7 +918,7 @@ export async function allocateDelivery(
       totalDeclaredValue,
       totalParcels,
       allocatedParcels
-    } = queueAllocatorDelivery(destinationParcels, motorcycle)
+    } = allocateParcels(destinationParcels, motorcycle)
 
     const maxWeight = motorcycle.vehicleProfile.maxWeightCapacityG
     const maxVolume =

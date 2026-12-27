@@ -14,7 +14,8 @@ import {
   PhysicalVehicleStatus,
   Sector,
   User,
-  Parcel
+  Parcel,
+  Container
 } from '@prisma/client'
 import { createFleetTransport } from '#factory/fleet-transport.factory.js'
 import { createParcel } from '#factory'
@@ -26,6 +27,8 @@ import {
   MegaGatewayFacilityData
 } from '#factory/infrastructure.factory.js'
 import { createContainerBarcode } from '#factory/containers.factory.js'
+import { generateLinehaulCode } from '#modules/linehaul/service.js'
+import { generateDeliveryCode } from '#modules/deliveries/service.js'
 
 describe('Fleet Transport Domain', () => {
   let app: FastifyInstance
@@ -33,6 +36,7 @@ describe('Fleet Transport Domain', () => {
   let selectedMarikinaSector: Sector
   let selectedMarikinaVehicle: PhysicalVehicle
   let selectedMarikinaCourier: User
+  let selectedContainerMarikinaForManila: Container
   let networkLeg: NetworkLeg
   let manila: MegaGatewayFacilityData
   let selectedManilaSector: Sector
@@ -48,6 +52,7 @@ describe('Fleet Transport Domain', () => {
     selectedMarikinaSector = originFacility.localBranchSector
     selectedMarikinaVehicle = originFacility.vehicles[0]
     selectedMarikinaCourier = originFacility.couriers[0]
+    selectedContainerMarikinaForManila = originFacility.containersForManila[0]
     networkLeg = networkLegRoute
 
     manila = destinationFacility
@@ -332,10 +337,8 @@ describe('Fleet Transport Domain', () => {
       describe('State Transition: Dispatched (For Linehaul)', () => {
         describe('State Transition: Dispatched (For Linehaul - Outbound: Origin Root to Intermediate Root (Inbound))', () => {
           test('PATCH /api/v1/fleet-transports/:id/dispatch: successfully dispatches an origin root line-haul transport and transitions parcels to DepartedFromOriginHub', async () => {
-            const container = marikina.containers[0]
-
             const containerBarcode = await createContainerBarcode(app, {
-              containerId: container.id,
+              containerId: selectedContainerMarikinaForManila.id,
               status: ContainerStatus.Sealed
             })
 
@@ -361,7 +364,8 @@ describe('Fleet Transport Domain', () => {
             // Create the associated Linehaul record matching module structure
             await app.prisma.linehaul.create({
               data: {
-                code: 'LNH-20261005-ORIG',
+                facilityId: marikina.id,
+                code: await generateLinehaulCode(app),
                 fleetTransportId: fleetTransport.id,
                 totalWeightGrams: 4000,
                 totalVolumeCbm: 0.12,
@@ -416,10 +420,8 @@ describe('Fleet Transport Domain', () => {
 
         describe('State Transition: Dispatched (For Linehaul - Outbound: Intermediate Hub to Next Hub (inbound))', () => {
           test('PATCH /api/v1/fleet-transports/:id/dispatch: successfully dispatches an intermediate hub line-haul transport and transitions parcels to DepartedFromHub', async () => {
-            const container = marikina.containers[0]
-
             const containerBarcode = await createContainerBarcode(app, {
-              containerId: container.id,
+              containerId: selectedContainerMarikinaForManila.id,
               status: ContainerStatus.Sealed
             })
 
@@ -445,7 +447,8 @@ describe('Fleet Transport Domain', () => {
             // Create the associated Linehaul record using our module logic
             await app.prisma.linehaul.create({
               data: {
-                code: 'LNH-20261005-REF',
+                facilityId: marikina.id,
+                code: await generateLinehaulCode(app),
                 fleetTransportId: fleetTransport.id,
                 totalWeightGrams: 3000,
                 totalVolumeCbm: 0.1,
@@ -536,7 +539,7 @@ describe('Fleet Transport Domain', () => {
               route: mockedRoute
             },
             deliveryOverrides: {
-              code: 'DLV-20261005-001',
+              code: await generateDeliveryCode(app),
               status: DeliveryStatus.Scheduled
             }
           })

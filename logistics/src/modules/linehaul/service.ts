@@ -11,7 +11,6 @@ import {
 } from '@prisma/client'
 import { StoreLinehaulBody, UpdateLinehaulBody } from './schema.js'
 import { storeFleetTransport } from '#modules/fleet-transports/service.js'
-import { queueAllocatorLinehaul } from './utils/queue-allocator.js'
 import { generateParcelEventDescription } from '#modules/parcels/state-machine.js'
 
 export async function generateLinehaulCode(
@@ -52,23 +51,20 @@ export async function getFacilityWithGeo(
       type: string
       parentId: number | null
       location: unknown
-      parent: {
+      connectedFacilities: Array<{
         id: number
         name: string
         code: string
-        address: string
-        type: string
-        parentId: number | null
         location: unknown
-      } | null
-      children: Array<{
-        id: number
-        name: string
-        code: string
-        address: string
-        type: string
-        parentId: number | null
-        location: unknown
+        networkLeg: {
+          id: number
+          laneCode: string
+          distanceMtr: number
+          route: unknown
+          baseTransitDuration: number
+          mode: string
+          vehicleProfile: string
+        } | null
       }>
     }>
   >`
@@ -80,37 +76,40 @@ export async function getFacilityWithGeo(
         f.type, 
         f.parent_id AS "parentId", 
         ST_AsGeoJSON(f.location)::json AS location,
-        CASE 
-          WHEN p.id IS NOT NULL THEN 
-            json_build_object(
-              'id', p.id,
-              'name', p.name,
-              'code', p.code,
-              'address', p.address,
-              'type', p.type,
-              'parentId', p.parent_id,
-              'location', ST_AsGeoJSON(p.location)::json
-            )
-          ELSE NULL
-        END AS parent,
         COALESCE(
           json_agg(
-            json_build_object(
-              'id', c.id,
-              'name', c.name,
-              'code', c.code,
-              'address', c.address,
-              'type', c.type,
-              'parentId', c.parent_id,
-              'location', ST_AsGeoJSON(c.location)::json
+            (
+              SELECT json_build_object(
+                'id', cff.id,
+                'name', cff.name,
+                'code', cff.code,
+                'location', ST_AsGeoJSON(cff.location)::json,
+                'networkLeg', (
+                  SELECT json_build_object(
+                    'id', nl.id,
+                    'laneCode', nl.lane_code,
+                    'route', nl.route,
+                    'distanceMtr', nl.distance_mtr,
+                    'baseTransitDuration', nl.base_transit_duration,
+                    'mode', nl.mode,
+                    'vehicleProfile', nl.vehicle_profile
+                  )
+                  FROM network_legs nl
+                  WHERE nl.source_facility_id = f.id 
+                    AND nl.destination_facility_id = cff.id
+                  LIMIT 1
+                )
+              )
+              FROM facilities cff
+              WHERE cf.connected_to_facility_id = cff.id
             )
-          ) FILTER (WHERE c.id IS NOT NULL), '[]'::json
-        ) AS children
+          ) FILTER (WHERE cf.id IS NOT NULL), 
+          '[]'::json
+        ) AS "connectedFacilities"
       FROM facilities f
-      LEFT JOIN facilities p ON p.id = f.parent_id
-      LEFT JOIN facilities c ON c.parent_id = f.id
+      JOIN connected_facilities cf ON f.id = cf.facility_id
       WHERE f.id = ${facilityId}
-      GROUP BY f.id, p.id
+      GROUP BY f.id
     `
   return facilityRaw || null
 }
@@ -156,84 +155,13 @@ export async function indexLinehauls(
 ) {
   const facilityRaw = await getFacilityWithGeo(fastify, facilityId)
 
-  const sectorsRaw = await getFacilitySectorsWithGeo(fastify, facilityId)
-
-  const facility = { ...facilityRaw, sectors: sectorsRaw }
-  const sectorIds = sectorsRaw.map((s) => s.id)
-
-  if (sectorIds.length === 0) {
-    return {
-      facility,
-      availableVehicles: [],
-      queue: [],
-      pendingParcels: []
-    }
-  }
-
-  const physicalVehicles = await getAvailablePhysicalVehicles(
-    fastify,
-    facilityId
-  )
-
-  physicalVehicles.sort(
-    (a, b) =>
-      a.vehicleProfile.maxWeightCapacityG - b.vehicleProfile.maxWeightCapacityG
-  )
-
-  const containerBarcodes = await fastify.prisma.containerBarcode.findMany({
-    where: {
-      container: {
-        currentFacilityId: facilityId
-      },
-      status: ContainerStatus.Sealed
-    }
-  })
-
-  const queue = queueAllocatorLinehaul(containerBarcodes, physicalVehicles)
-
-  // Fetch sealed master bags currently at this facility ready for linehaul dispatch
-  const pendingContainerBarcodes =
-    await fastify.prisma.containerBarcode.findMany({
-      where: {
-        status: ContainerStatus.Sealed,
-        fleetTransportId: null,
-        container: {
-          currentFacilityId: facilityId
-        }
-      },
-      include: {
-        container: { include: { nextFacility: true } }
-      }
-    })
-
-  // Fetch existing linehauls scheduled/accumulating at this facility
   const linehauls = await fastify.prisma.linehaul.findMany({
-    where: {
-      fleetTransport: {
-        facilityId: facilityId
-      }
-    },
-    include: {
-      fleetTransport: {
-        include: {
-          vehicle: { include: { vehicleProfile: true } },
-          courier: { include: { user: true } },
-          networkLeg: {
-            include: { destinationFacility: true }
-          }
-        }
-      },
-      parcels: true
-    },
-    orderBy: { createdAt: 'desc' }
+    where: { facilityId }
   })
 
   return {
-    facility,
-    availableVehicles: physicalVehicles,
-    pendingContainerBarcodes,
-    linehauls,
-    queue
+    ...facilityRaw,
+    linehauls
   }
 }
 
@@ -286,6 +214,7 @@ export async function storeLinehaul(
 
     const linehaul = await tx.linehaul.create({
       data: {
+        facilityId,
         fleetTransportId: fleetTransport.id,
         code: await generateLinehaulCode(tx)
       }

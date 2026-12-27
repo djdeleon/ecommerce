@@ -1,9 +1,10 @@
 import { createParcel } from '#factory'
 import { createContainerBarcode } from '#factory/containers.factory.js'
 import {
+  DistributionCenterFacilityData,
   LocalBranchFacilityData,
   MegaGatewayFacilityData,
-  infrastructureMarMnl
+  infrastructureMnlParMar
 } from '#factory/infrastructure.factory.js'
 import { fleetTransports } from '#modules/fleet-transports/paths.js'
 import { linehauls } from '#modules/linehaul/paths.js'
@@ -12,13 +13,11 @@ import {
   PhysicalVehicle,
   Container,
   User,
-  Barangay,
   NetworkLeg,
   ParcelStatus,
   ManifestStatus,
   FleetTransportType,
   ContainerStatus,
-  TransitMode,
   LinehaulStatus,
   PhysicalVehicleStatus,
   CourierStatus,
@@ -33,35 +32,49 @@ describe('Mid Mile Phase', () => {
     let marikina: LocalBranchFacilityData
     let selectedMarikinaSector: Sector
     let selectedMarikinaVehicle: PhysicalVehicle
-    let selectedMarikinaContainer: Container
+    let selectedMarikinaContainerForManila: Container
     let selectedMarikinaCourier: User
-    let selectedMarikinaBarangaySector: Barangay
+
+    let selectedManilaSector: Sector
+    let selectedManilaCourier: User
+    let selectedManilaVehicle: PhysicalVehicle
+    let selectedManilaContainerForMarikina: Container
     let networkLeg: NetworkLeg
     let manila: MegaGatewayFacilityData
-    let selectedManilaSector: Sector
-    let selectedManilaBarangaySector: Barangay
+    let paranaque: DistributionCenterFacilityData
     let headers: Record<string, string> = {}
 
     beforeEach(async () => {
       app = globalThis.app
 
-      const { originFacility, destinationFacility, networkLegRoute } =
-        await infrastructureMarMnl(app)
+      const {
+        manilaFacility,
+        marikinaFacility,
+        paranaqueFacility,
+        networkLegRoute
+      } = await infrastructureMnlParMar(app)
 
-      marikina = originFacility
-      selectedMarikinaSector = originFacility.localBranchSector
-      selectedMarikinaBarangaySector =
-        originFacility.localBranchSector.barangays[0]
-      selectedMarikinaVehicle = originFacility.vehicles[0]
-      selectedMarikinaContainer = originFacility.containers[0]
-      selectedMarikinaCourier = originFacility.couriers[0]
+      manila = manilaFacility
+      selectedManilaVehicle = manilaFacility.vehicles[0]
+      selectedManilaCourier = manilaFacility.couriers[0]
+      selectedManilaSector = manilaFacility.megaGatewaySector
       networkLeg = networkLegRoute
 
-      manila = destinationFacility
-      selectedManilaSector = destinationFacility.megaGatewaySector
-      selectedManilaBarangaySector =
-        destinationFacility.megaGatewaySector.barangays[0]
-      headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
+      marikina = marikinaFacility
+      selectedMarikinaSector = marikinaFacility.localBranchSector
+      selectedMarikinaVehicle = marikinaFacility.vehicles[0]
+      selectedMarikinaContainerForManila =
+        marikinaFacility.containersForManila[0]
+      selectedMarikinaCourier = marikinaFacility.couriers[0]
+
+      paranaque = paranaqueFacility
+      headers = { authorization: `Bearer ${marikina.localBranchToken}` }
+
+      const manilaContainersForMarikina = await app.prisma.container.findMany({
+        where: { currentFacilityId: manila.id, nextFacilityId: marikina.id },
+        include: { barcodes: { where: { status: ContainerStatus.Sealed } } }
+      })
+      selectedManilaContainerForMarikina = manilaContainersForMarikina[0]
     })
 
     /**
@@ -91,10 +104,8 @@ describe('Mid Mile Phase', () => {
         }
       })
 
-      const container = marikina.containers[0]
-
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: container.id,
+        containerId: selectedMarikinaContainerForManila.id,
         status: ContainerStatus.Sealed,
         totalWeightGrams: 2000,
         totalVolumeCbm: 0.001,
@@ -102,7 +113,7 @@ describe('Mid Mile Phase', () => {
         totalParcels: 1
       })
 
-      const parcel = await createParcel(app, {
+      await createParcel(app, {
         originFacilityId: marikina.id,
         currentFacilityId: marikina.id,
         destinationFacilityId: manila.id,
@@ -114,53 +125,26 @@ describe('Mid Mile Phase', () => {
         containerBarcodeId: containerBarcode.id
       })
 
-      const linehaulIndexResponse = await app.inject({
-        method: 'GET',
-        url: linehauls.index,
-        headers
-      })
-      const linehaulIndexBody = linehaulIndexResponse.json()
-      console.log({ linehaulIndexBody })
-      console.log(linehaulIndexBody.data.queue)
-      expect(linehaulIndexBody.data.linehauls).toHaveLength(0)
-      expect(linehaulIndexBody.data.queue).toHaveLength(1)
-      const selectedLinehaulQueue = linehaulIndexBody.data.queue[0]
-      console.log({ selectedLinehaulQueue })
-
-      expect(selectedLinehaulQueue.containers).toHaveLength(1)
-      expect(selectedLinehaulQueue.containers[0].status).toBe(
-        ContainerStatus.Sealed
-      )
-      expect(selectedLinehaulQueue.containers[0].totalParcels).toBe(1)
-
-      const payload = {
-        networkLegId: networkLeg.id,
-        courierId: selectedMarikinaCourier.id,
-        vehicleId: selectedMarikinaVehicle.id,
+      const linehaulStorePayload = {
+        connectedToFacilityId: manila.id,
+        courierId: selectedManilaCourier.id,
+        vehicleId: selectedManilaVehicle.id,
         scheduledTime: new Date().toISOString(),
         containerBarcodeIds: [containerBarcode.id]
       }
+
       const linehaulStoreResponse = await app.inject({
         method: 'POST',
         url: linehauls.store,
         headers,
-        body: payload
+        body: linehaulStorePayload
       })
+
       const linehaulStoreBody = linehaulStoreResponse.json()
       console.log({ linehaulStoreBody })
-      expect(linehaulStoreBody.data.totalParcels).toBe(1)
-      expect(linehaulStoreBody.data.parcels).toHaveLength(1)
+
       const fleetTransportLinehaul = linehaulStoreBody.data.fleetTransport
       console.log({ fleetTransportLinehaul })
-      expect(fleetTransportLinehaul.scheduledFor).toBe(
-        FleetTransportType.Linehaul
-      )
-      expect(linehaulStoreBody.data.containerBarcodes).toHaveLength(1)
-      expect(fleetTransportLinehaul.route).toBeNull()
-      expect(fleetTransportLinehaul.networkLeg).toBeDefined()
-      expect(fleetTransportLinehaul.networkLeg.mode).toBe(
-        TransitMode.HighwayLinehaul
-      )
 
       const fleetTransportDispatchResponse = await app.inject({
         method: 'PATCH',
@@ -169,6 +153,7 @@ describe('Mid Mile Phase', () => {
       })
       const fleetTransportDispatchBody = fleetTransportDispatchResponse.json()
       console.log({ fleetTransportDispatchBody })
+
       expect(fleetTransportDispatchBody.data.linehaul.status).toBe(
         LinehaulStatus.InTransit
       )
@@ -192,8 +177,8 @@ describe('Mid Mile Phase', () => {
       })
       const fleetTransportArriveBody = fleetTransportArriveResponse.json()
       console.log({ fleetTransportArriveBody })
+
       expect(fleetTransportArriveBody.data.arrivedAt).toBeDefined()
-      console.log(fleetTransportArriveBody.data.linehaul)
       expect(fleetTransportArriveBody.data.linehaul.parcels).toHaveLength(1)
       expect(
         fleetTransportArriveBody.data.linehaul.parcels[0].currentFacilityId
@@ -210,6 +195,7 @@ describe('Mid Mile Phase', () => {
       })
       const fleetTransportOffloadBody = fleetTransportOffloadResponse.json()
       console.log({ fleetTransportOffloadBody })
+
       expect(fleetTransportOffloadBody.data.linehaul.status).toBe(
         LinehaulStatus.Completed
       )

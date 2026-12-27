@@ -3,13 +3,14 @@ import { createContainerBarcode } from '#factory/containers.factory.js'
 import {
   LocalBranchFacilityData,
   MegaGatewayFacilityData,
-  infrastructureMarMnl
+  infrastructureMarMnl,
+  infrastructureMnlParMar
 } from '#factory/infrastructure.factory.js'
 import { createSortingBatch } from '#factory/sorting-batch.factory.js'
 import { containerBarcodes } from '#modules/containers/paths/container-barcode.path.js'
 import { deliveries } from '#modules/deliveries/paths.js'
 import { fleetTransports } from '#modules/fleet-transports/paths.js'
-import { sortingBatches } from '#modules/fulfillment-sortation/paths/sorting-batch.path.js'
+import { sortingBatches } from '#modules/sorting-batches/paths.js'
 import { parcels } from '#modules/parcels/paths.js'
 import {
   Sector,
@@ -29,6 +30,7 @@ import {
 } from '@prisma/client'
 import { FastifyInstance } from 'fastify'
 import { describe, beforeEach, test, expect } from 'vitest'
+import { generateLinehaulCode } from '#modules/linehaul/service.js'
 
 describe('Last Mile Phase', () => {
   describe('Last Mile Phase for Ecommerce Parcel Booking', () => {
@@ -36,47 +38,49 @@ describe('Last Mile Phase', () => {
     let marikina: LocalBranchFacilityData
     let selectedMarikinaSector: Sector
     let selectedMarikinaVehicle: PhysicalVehicle
-    let selectedMarikinaContainer: Container
+    let selectedMarikinaContainerForManila: Container
     let selectedMarikinaCourier: User
-    let selectedMarikinaBarangaySector: Barangay
+
+    let selectedManilaSector: Sector
+    let selectedManilaCourier: User
+    let selectedManilaVehicle: PhysicalVehicle
+    let selectedManilaContainerForMarikina: Container
     let networkLeg: NetworkLeg
     let manila: MegaGatewayFacilityData
-    let selectedManilaSector: Sector
-    let selectedManilaBarangaySector: Barangay
-    let selectedManilaSectorContainer: Container
-    let selectedManilaMegaGatewayMotor: PhysicalVehicle
-    let selectedManilaMegaGatewayRider: {
-      courier: Courier & {
-        user: User
-      }
-      token?: string
-    }
+    let paranaque: DistributionCenterFacilityData
     let headers: Record<string, string> = {}
 
     beforeEach(async () => {
       app = globalThis.app
 
-      const { originFacility, destinationFacility, networkLegRoute } =
-        await infrastructureMarMnl(app)
+      const {
+        manilaFacility,
+        marikinaFacility,
+        paranaqueFacility,
+        networkLegRoute
+      } = await infrastructureMnlParMar(app)
 
-      marikina = originFacility
-      selectedMarikinaSector = originFacility.localBranchSector
-      selectedMarikinaBarangaySector =
-        originFacility.localBranchSector.barangays[0]
-      selectedMarikinaVehicle = originFacility.vehicles[0]
-      selectedMarikinaContainer = originFacility.containers[0]
-      selectedMarikinaCourier = originFacility.couriers[0]
+      manila = manilaFacility
+      selectedManilaVehicle = manilaFacility.vehicles[0]
+      selectedManilaCourier = manilaFacility.couriers[0]
+      selectedManilaSector = manilaFacility.megaGatewaySector
       networkLeg = networkLegRoute
 
-      manila = destinationFacility
-      selectedManilaSector = destinationFacility.megaGatewaySector
-      selectedManilaBarangaySector =
-        destinationFacility.megaGatewaySector.barangays[0]
-      selectedManilaSectorContainer =
-        destinationFacility.megaGatewaySectorContainer
-      selectedManilaMegaGatewayMotor = destinationFacility.megaGatewayMotor
-      selectedManilaMegaGatewayRider = destinationFacility.megaGatewayRider
-      headers = { authorization: `Bearer ${originFacility.localBranchToken}` }
+      marikina = marikinaFacility
+      selectedMarikinaSector = marikinaFacility.localBranchSector
+      selectedMarikinaVehicle = marikinaFacility.vehicles[0]
+      selectedMarikinaContainerForManila =
+        marikinaFacility.containersForManila[0]
+      selectedMarikinaCourier = marikinaFacility.couriers[0]
+
+      paranaque = paranaqueFacility
+      headers = { authorization: `Bearer ${marikina.localBranchToken}` }
+
+      const manilaContainersForMarikina = await app.prisma.container.findMany({
+        where: { currentFacilityId: manila.id, nextFacilityId: marikina.id },
+        include: { barcodes: { where: { status: ContainerStatus.Sealed } } }
+      })
+      selectedManilaContainerForMarikina = manilaContainersForMarikina[0]
     })
 
     test.only('Mega Gateway Last-Mile Lifecycle', async () => {
@@ -103,10 +107,8 @@ describe('Last Mile Phase', () => {
         }
       })
 
-      const container = marikina.containers[0]
-
       const containerBarcode = await createContainerBarcode(app, {
-        containerId: container.id,
+        containerId: selectedMarikinaContainerForManila.id,
         status: ContainerStatus.Sealed,
         totalWeightGrams: 2000,
         totalVolumeCbm: 0.001,
@@ -126,8 +128,9 @@ describe('Last Mile Phase', () => {
 
       const linehaul = await app.prisma.linehaul.create({
         data: {
+          facilityId: marikina.id,
           fleetTransportId: fleetTransportLinehaul.id,
-          code: 'DLV-20261005-001',
+          code: await generateLinehaulCode(app),
           status: LinehaulStatus.Completed
         }
       })

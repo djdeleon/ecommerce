@@ -1,7 +1,12 @@
-import { prisma } from '#commons/database/prisma.js'
 import { Prisma } from '@prisma/client'
 import crypto from 'crypto'
 import { FastifyInstance } from 'fastify'
+
+export async function indexTrackingNumbers(fastify: FastifyInstance) {
+  return await fastify.prisma.trackingNumber.findMany({
+    include: { client: true }
+  })
+}
 
 interface GenerateTrackingNumberData {
   apiKey?: string
@@ -9,9 +14,10 @@ interface GenerateTrackingNumberData {
 }
 
 export async function generateTrackingNumbers(
-  db: Prisma.TransactionClient | typeof prisma = prisma,
+  handler: Prisma.TransactionClient | FastifyInstance,
   data: GenerateTrackingNumberData
 ) {
+  const db = 'prisma' in handler ? handler.prisma : handler
   let clientId: number | undefined = undefined
 
   if (data.apiKey) {
@@ -63,6 +69,15 @@ export async function generateTrackingNumbers(
   }
 
   return generatedNumbers.map((number) => ({ number }))
+}
+
+export async function showTrackingNumber(
+  fastify: FastifyInstance,
+  trackingNumber: string
+) {
+  return await fastify.prisma.trackingNumber.findUniqueOrThrow({
+    where: { number: trackingNumber }
+  })
 }
 
 export async function activateTrackingNumber(
