@@ -1,104 +1,91 @@
+export type DeliveryStatus = 'Scheduled' | 'Distributing' | 'Completed' | 'Cancelled'
+
+export interface Delivery {
+  id: number
+  sectorId: number
+  fleetTransportId: number
+  code: string
+  status: DeliveryStatus
+  totalWeightGrams: number
+  totalVolumeCbm: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateDeliveryPayload {
+  sectorId: number
+  courierId?: number
+  vehicleId: number
+  scheduledTime: string
+}
+
+export interface UpdateDeliveryPayload {
+  sectorId?: number
+  status?: DeliveryStatus
+  totalWeightGrams?: number
+  totalVolumeCbm?: number
+}
+
+export interface CancelDeliveryPayload {
+  reason?: string
+}
+
+export interface AllocateDeliveryPayload {
+  sectorId: number
+  vehicleId: number
+}
+
 export const useDeliveryService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const module = 'deliveries'
-  const apiBaseUrl = `${apiBase}/${module}`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/deliveries'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getDeliveries = () =>
+    $logisticsApi<ApiResponse<any>>(endpoint)
 
-  const getDeliveries = async () => {
-    return await $fetch(apiBaseUrl, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getDeliveryCreateOptions = () =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/create`)
 
-  const getDeliveryCreateOptions = async () => {
-    return await $fetch(`${apiBaseUrl}/create`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const createDelivery = async (payload: {
-    sectorId: number
-    courierId?: number | null
-    vehicleId: number
-    scheduledTime: string
-  }) => {
-    return await $fetch(apiBaseUrl, {
+  const createDelivery = (payload: CreateDeliveryPayload) =>
+    $logisticsApi<ApiResponse<Delivery>>(endpoint, {
       method: 'POST',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
-  const getDeliveryByCode = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getDeliveryByCode = (code: string) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}`)
 
-  const updateDelivery = async (
-    code: string,
-    payload: {
-      sectorId?: number
-      status?: 'Scheduled' | 'Distributing' | 'Completed' | 'Cancelled'
-      totalWeightGrams?: number
-      totalVolumeCbm?: number
-    }
-  ) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
+  const updateDelivery = (code: string, payload: UpdateDeliveryPayload) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}`, {
       method: 'PUT',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
-  const deleteDelivery = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
+  const deleteDelivery = (code: string) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${code}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
-  const distributeDelivery = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}/distribute`, {
+  const distributeDelivery = (code: string) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}/distribute`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const completeDelivery = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}/complete`, {
+  const completeDelivery = (code: string) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}/complete`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const cancelDelivery = async (code: string, payload?: { reason?: string }) => {
-    return await $fetch(`${apiBaseUrl}/${code}/cancel`, {
+  const cancelDelivery = (code: string, payload?: CancelDeliveryPayload) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}/cancel`, {
       method: 'PATCH',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
-  const allocateDelivery = async (payload: {
-    sectorId: number
-    vehicleId: number
-  }) => {
-    return await $fetch(`${apiBaseUrl}/allocate`, {
+  const allocateDelivery = (payload: AllocateDeliveryPayload) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/allocate`, {
       method: 'POST',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
   return {
     getDeliveries,
@@ -110,6 +97,6 @@ export const useDeliveryService = () => {
     distributeDelivery,
     completeDelivery,
     cancelDelivery,
-    allocateDelivery
+    allocateDelivery,
   }
 }

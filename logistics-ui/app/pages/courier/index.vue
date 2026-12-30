@@ -6,7 +6,6 @@ const { getFleetTransports, getCourierTasks, departSchedule, storeTelemetry, dis
 const { markAsPickedUp, markAsDelivered } = useParcelService()
 const { dispatchManifest, completeManifest, arriveManifest } = useManifestService()
 const { dispatchDelivery, completedDelivery, arrivedDelivery } = useDeliveryService()
-const { dispatchMasterBag, deliverMasterBag } = useMasterBagService()
 const toast = useToast()
 
 const router = useRouter()
@@ -22,10 +21,10 @@ const simulatingLineHaulId = ref<number | null>(null)
 const isModalOpen = ref(false)
 const isRouteModalOpen = ref(false)
 const viewingRouteScheduleId = ref<number | null>(null)
-  const viewingRouteSchedule = computed(() => {
-    if (!viewingRouteScheduleId.value) return null
-    return schedules.value.find((s: any) => s.id === viewingRouteScheduleId.value)
-  })
+const viewingRouteSchedule = computed(() => {
+  if (!viewingRouteScheduleId.value) return null
+  return schedules.value.find((s: any) => s.id === viewingRouteScheduleId.value)
+})
 let routeMapInstance: maplibregl.Map | null = null
 
 const activeScheduleId = ref<number | null>(null)
@@ -41,7 +40,7 @@ const error = ref<any>(null)
 
 async function fetchTasks() {
   if (!userToken.value) return
-  
+
   pending.value = true
   error.value = null
   try {
@@ -70,12 +69,6 @@ onMounted(async () => {
   await fetchTasks()
 
   await nextTick()
-
-  schedules.value.forEach((schedule: any) => {
-    if (schedule.manifestStatus === 'Accumulating' && schedule.route) {
-      initMap(schedule, schedule.route)
-    }
-  })
 })
 
 definePageMeta({
@@ -108,7 +101,7 @@ async function handleDispatchAndAllocate(schedule: any) {
       color: 'success',
       icon: 'i-lucide-check-circle'
     })
-    
+
     await refresh()
 
     // Automatically open the View Route map modal right after dispatch
@@ -220,88 +213,6 @@ const formatDateTime = (dateStr: string) => {
   })
 }
 
-function initMap(schedule: any, routeGeoJson: any) {
-  const scheduleId = schedule.id
-  const containerId = `map-${scheduleId}`
-  console.log({ containerId })
-  if (document.getElementById(containerId) && !maps.value[scheduleId]) {
-    const map = new maplibregl.Map({
-      container: containerId,
-      style: 'https://tiles.openfreemap.org/styles/bright',
-      center: [120.99, 14.50], // Default center around Parañaque
-      zoom: 13
-    })
-
-    map.on('load', () => {
-      if (routeGeoJson) {
-        map.addSource(`route-${scheduleId}`, {
-          type: 'geojson',
-          data: {
-            type: 'Feature',
-            properties: {},
-            geometry: routeGeoJson
-          }
-        })
-
-        map.addLayer({
-          id: `route-line-${scheduleId}`,
-          type: 'line',
-          source: `route-${scheduleId}`,
-          layout: {
-            'line-join': 'round',
-            'line-cap': 'round'
-          },
-          paint: {
-            'line-color': '#10b981',
-            'line-width': 5
-          }
-        })
-
-        // Fit bounds to route
-        const coordinates = routeGeoJson.coordinates
-        if (coordinates && coordinates.length > 0) {
-          const bounds = new maplibregl.LngLatBounds()
-          coordinates.forEach((coord: [number, number]) => bounds.extend(coord))
-          map.fitBounds(bounds, { padding: 50 })
-
-          console.log({ schedule })
-
-          if (schedule?.parcels) {
-            schedule.parcels.forEach((parcel: any, index: number) => {
-              const locationCoord = schedule.scheduledFor === 'Delivery' ? parcel.customerLocation?.coordinates : parcel.store?.location?.coordinates
-              const titleName = schedule.scheduledFor === 'Delivery' ? (parcel.customerName || 'Customer') : (parcel.store?.name || 'Seller')
-
-              if (locationCoord) {
-                const el = document.createElement('div')
-                el.className = 'w-7 h-7 bg-amber-500 rounded-full border-2 border-white shadow-lg flex items-center justify-center text-white text-xs font-bold'
-                el.innerHTML = `<span>${schedule.scheduledFor === 'Delivery' ? 'D' : 'S'}${index + 1}</span>`
-
-                new maplibregl.Marker({ element: el })
-                  .setLngLat(locationCoord)
-                  .setPopup(new maplibregl.Popup().setHTML(`<div class="p-1 text-gray-900 font-bold text-xs">${schedule.scheduledFor === 'Delivery' ? 'Destination' : 'Warehouse'}: ${titleName}</div>`))
-                  .addTo(map)
-              }
-            })
-          }
-
-          const el = document.createElement('div')
-          el.className = 'w-8 h-8 bg-indigo-600 rounded-full border-2 border-white shadow-2xl flex items-center justify-center text-white'
-          el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 17h4V5H10v12z"/><path d="M4 17h2v-3H4v3z"/><path d="M18 17h2v-3h-2v3z"/><path d="M2 17h2v-3H2v3z"/><path d="M20 17h2v-3h-2v3z"/></svg>`
-
-          const marker = new maplibregl.Marker({ element: el })
-            .setLngLat(coordinates[0])
-            .setPopup(new maplibregl.Popup().setHTML('<div class="p-1 text-gray-900 font-bold text-xs">Assigned Vehicle Ready</div>'))
-            .addTo(map)
-
-          markers.value[scheduleId] = marker
-        }
-      }
-    })
-
-    maps.value[scheduleId] = map
-  }
-}
-
 // Linear Interpolation helper between point A and point B
 function interpolatePosition(p1: [number, number], p2: [number, number], t: number): [number, number] {
   const lng = p1[0] + (p2[0] - p1[0]) * t
@@ -386,7 +297,7 @@ async function simulateManifestation(schedule: any) {
 
       frameCount++
       if (frameCount % 10 === 0) {
-        await storeTelemetry(scheduleId, { longitude: currentPos[0], latitude: currentPos[1] }).catch(() => {})
+        await storeTelemetry(scheduleId, { longitude: currentPos[0], latitude: currentPos[1] }).catch(() => { })
       }
 
       progress += speedFactor
@@ -550,8 +461,8 @@ async function simulateLineHaul(schedule: any) {
 
 const pendingSchedules = computed(() => {
   return schedules.value.filter((s: any) => {
-    const status = s.manifestStatus || s.status
-    return status !== 'Arrived' && status !== 'Completed'
+    const isCompleted = s.manifest?.status === 'Completed' || s.returnedAt || s.offloadedAt || s.manifestStatus === 'Arrived'
+    return !isCompleted
   })
 })
 
@@ -661,10 +572,10 @@ async function simulateDelivery(schedule: any) {
 
         await refresh()
       } catch (err: any) {
-        toast.add({ 
-          title: 'Arrival Failed', 
-          description: err?.data?.message || 'Could not finalize vehicle arrival.', 
-          color: 'error' 
+        toast.add({
+          title: 'Arrival Failed',
+          description: err?.data?.message || 'Could not finalize vehicle arrival.',
+          color: 'error'
         })
       }
     }
@@ -704,7 +615,7 @@ async function confirmParcelDelivery() {
         if (deliveryCode) {
           await completedDelivery(deliveryCode)
           schedule.deliveryStatus = 'Completed'
-          
+
           toast.add({
             title: 'Delivery Run Completed! 🏁',
             description: 'All parcels delivered. Delivery marked as Completed! Vehicle returning to hub.',
@@ -724,6 +635,19 @@ async function confirmParcelDelivery() {
     toast.add({ title: 'Update Failed', description: 'Could not update parcel status.', color: 'error' })
   }
 }
+
+const timeGreeting = computed(() => {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
+})
+
+const taskStatusText = computed(() => {
+  const count = pendingSchedules.value.length
+  if (count === 0) return 'You are all caught up with your tasks for today!'
+  return `You have ${count} pending task(s) today.`
+})
 </script>
 
 <template>
@@ -735,7 +659,8 @@ async function confirmParcelDelivery() {
           <div class="flex justify-between items-center border-b border-gray-800 pb-3">
             <div>
               <h3 class="text-lg font-bold text-white">Route Map Preview</h3>
-              <p class="text-xs text-gray-400">Mission: {{ viewingRouteSchedule?.scheduledFor }} (#{{ viewingRouteSchedule?.id }})</p>
+              <p class="text-xs text-gray-400">Mission: {{ viewingRouteSchedule?.scheduledFor }}
+                (#{{ viewingRouteSchedule?.id }})</p>
             </div>
             <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" @click="isRouteModalOpen = false" />
           </div>
@@ -744,21 +669,15 @@ async function confirmParcelDelivery() {
             <div id="route-modal-map-container" class="w-full h-full" />
           </div>
 
-          <div 
+          <div
             v-if="!(viewingRouteSchedule?.manifest?.status === 'Completed' || viewingRouteSchedule?.returnedAt || viewingRouteSchedule?.offloadedAt)"
-            class="pt-2 border-t border-gray-800 space-y-2"
-          >
-            <UButton 
-              :label="viewingRouteSchedule?.dispatchedAt ? 'Simulate Manifestation' : 'Dispatch Required Before Simulation'" 
-              :color="viewingRouteSchedule?.dispatchedAt ? 'secondary' : 'neutral'" 
-              variant="subtle" 
-              icon="i-lucide-play-circle" 
-              block
-              size="lg"
-              :disabled="!viewingRouteSchedule?.dispatchedAt"
+            class="pt-2 border-t border-gray-800 space-y-2">
+            <UButton
+              :label="viewingRouteSchedule?.dispatchedAt ? 'Simulate Manifestation' : 'Dispatch Required Before Simulation'"
+              :color="viewingRouteSchedule?.dispatchedAt ? 'secondary' : 'neutral'" variant="subtle"
+              icon="i-lucide-play-circle" block size="lg" :disabled="!viewingRouteSchedule?.dispatchedAt"
               :loading="simulatingId === viewingRouteSchedule?.id"
-              @click="simulateManifestation(viewingRouteSchedule)" 
-            />
+              @click="simulateManifestation(viewingRouteSchedule)" />
           </div>
         </UCard>
       </template>
@@ -799,7 +718,8 @@ async function confirmParcelDelivery() {
         <UCard class="p-6 space-y-4 bg-gray-900 border border-gray-700">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-400">
-              <UIcon :name="activeScheduleType === 'Delivery' ? 'i-lucide-map-pin' : 'i-lucide-warehouse'" class="w-6 h-6" />
+              <UIcon :name="activeScheduleType === 'Delivery' ? 'i-lucide-map-pin' : 'i-lucide-warehouse'"
+                class="w-6 h-6" />
             </div>
             <div>
               <h3 class="text-lg font-bold text-white">
@@ -817,7 +737,8 @@ async function confirmParcelDelivery() {
           </div>
 
           <div class="flex gap-3 pt-2">
-            <UButton v-if="activeScheduleType === 'Delivery'" block color="primary" icon="i-lucide-check-circle" @click="confirmParcelDelivery">
+            <UButton v-if="activeScheduleType === 'Delivery'" block color="primary" icon="i-lucide-check-circle"
+              @click="confirmParcelDelivery">
               Confirm Customer Drop-Off
             </UButton>
             <UButton v-else block color="primary" icon="i-lucide-scan-line" @click="confirmParcelPickup">
@@ -829,10 +750,10 @@ async function confirmParcelDelivery() {
     </UModal>
 
     <header>
-      <h1 class="text-3xl font-bold text-primary">Good morning, {{ user?.firstName || 'Courier' }}!</h1>
-      <p class="text-gray-500 dark:text-gray-400 font-medium">Welcome back! You have {{ pendingSchedules.length }}
-        pending
-        task(s) today.</p>
+      <h1 class="text-3xl font-bold text-primary">{{ timeGreeting }}, {{ user?.firstName || 'Courier' }}!</h1>
+      <p class="text-gray-500 dark:text-gray-400 font-medium">
+        Welcome back! {{ taskStatusText }}
+      </p>
     </header>
 
     <div class="grid gap-6">
@@ -860,20 +781,17 @@ async function confirmParcelDelivery() {
               </UBadge>
 
               <!-- Dynamic Status Badge based on FleetTransport lifecycle timestamps -->
-              <UBadge
-                :color="
+              <UBadge :color="
                   schedule.offloadedAt || schedule.manifest?.status === 'Completed' ? 'success' :
                   schedule.returnedAt ? 'info' :
-                  schedule.arrivedAt ? 'info' :
-                  schedule.dispatchedAt ? 'primary' : 'warning'
-                "
-                variant="outline"
-              >
+                    schedule.arrivedAt ? 'info' :
+                      schedule.dispatchedAt ? 'primary' : 'warning'
+                " variant="outline">
                 {{
                   schedule.offloadedAt || schedule.manifest?.status === 'Completed' ? 'Completed' :
-                  schedule.returnedAt ? 'Returned' :
-                  schedule.arrivedAt ? 'Arrived' :
-                  schedule.dispatchedAt ? 'In Transit' : 'Scheduled'
+                    schedule.returnedAt ? 'Returned' :
+                      schedule.arrivedAt ? 'Arrived' :
+                        schedule.dispatchedAt ? 'In Transit' : 'Scheduled'
                 }}
               </UBadge>
             </div>
@@ -894,7 +812,7 @@ async function confirmParcelDelivery() {
             <p v-else-if="schedule.masterBags && schedule.masterBags.length > 0">
               <strong>Assigned Master Bags:</strong>
               <span class="text-secondary font-mono ml-1">
-                {{schedule.masterBags.map((b: any) => b.code).join(', ')}}
+                {{ schedule.masterBags.map((b: any) => b.code).join(', ') }}
               </span>
             </p>
 
@@ -941,7 +859,8 @@ async function confirmParcelDelivery() {
               <UIcon name="i-lucide-check-circle-2" class="w-6 h-6 shrink-0" />
               <div>
                 <p class="font-bold">Accumulation Completed Successfully!</p>
-                <p class="text-xs text-emerald-300/80">Vehicle arrived back at the hub. All parcels processed and marked as ArrivedAtOriginHub.</p>
+                <p class="text-xs text-emerald-300/80">Vehicle arrived back at the hub. All parcels processed and marked
+                  as ArrivedAtOriginHub.</p>
               </div>
             </div>
 
@@ -976,24 +895,13 @@ async function confirmParcelDelivery() {
           <!-- STACKED ACTION BUTTONS -->
           <div class="pt-4 border-t border-gray-800 space-y-2">
             <!-- 1st Button: Dispatch and Allocate (Shown only if not dispatched yet) -->
-            <UButton
-              v-if="!schedule.dispatchedAt"
-              block
-              color="primary"
-              icon="i-lucide-check-circle-2"
-              @click="handleDispatchAndAllocate(schedule)"
-            >
+            <UButton v-if="!schedule.dispatchedAt" block color="primary" icon="i-lucide-check-circle-2"
+              @click="handleDispatchAndAllocate(schedule)">
               Dispatch and Allocate
             </UButton>
 
             <!-- 2nd Button: View Route -->
-            <UButton
-              block
-              color="neutral"
-              variant="subtle"
-              icon="i-lucide-map"
-              @click="openRouteModal(schedule)"
-            >
+            <UButton block color="neutral" variant="subtle" icon="i-lucide-map" @click="openRouteModal(schedule)">
               View Route
             </UButton>
           </div>

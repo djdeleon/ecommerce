@@ -1,105 +1,57 @@
+export interface CreateManifestPayload {
+  sectorId: number
+  vehicleId: number
+  courierId?: number | null
+  scheduledTime: string
+  parcelIds: number[]
+}
+
+export interface UpdateManifestPayload {
+  status?: string
+  totalWeightGrams?: number
+  totalVolumeCbm?: number
+  totalDeclaredValue?: number
+  totalParcels?: number
+}
+
+export interface AllocateManifestPayload {
+  sectorId: number
+  vehicleId: number
+}
+
 export const useManifestService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const module = 'manifests'
-  const apiBaseUrl = `${apiBase}/${module}`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/manifests'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getManifests = () => 
+    $logisticsApi(endpoint)
 
-  const getManifests = async () => {
-    return await $fetch(apiBaseUrl, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getManifestCreateOptions = () => 
+    $logisticsApi(`${endpoint}/create`)
 
-  const getManifestCreateOptions = async () => {
-    return await $fetch(`${apiBaseUrl}/create`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const createManifest = (payload: CreateManifestPayload) => 
+    $logisticsApi(endpoint, { method: 'POST', body: payload })
 
-const createManifest = async (payload: {
-    sectorId: number
-    vehicleId: number
-    courierId?: number | null
-    scheduledTime: string
-    parcelIds: number[]
-  }) => {
-    return await $fetch(apiBaseUrl, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: payload
-    })
-  }
+  const getManifestByCode = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}`)
 
-  const getManifestByCode = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
-      method: 'GET',
-      headers: getHeaders(),
-    })
-  }
+  const updateManifest = (code: string, payload: UpdateManifestPayload) => 
+    $logisticsApi(`${endpoint}/${code}`, { method: 'PUT', body: payload })
 
-  const updateManifest = async (
-    code: string,
-    payload: {
-      status?: string
-      totalWeightGrams?: number
-      totalVolumeCbm?: number
-      totalDeclaredValue?: number
-      totalParcels?: number
-    }
-  ) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: payload
-    })
-  }
+  const deleteManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}`, { method: 'DELETE' })
 
-  const deleteManifest = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
-      method: 'DELETE',
-      headers: getHeaders(),
-    })
-  }
+  const accumulateManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}/accumulate`, { method: 'PATCH' })
 
-  const accumulateManifest = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}/accumulate`, {
-      method: 'PATCH',
-      headers: getHeaders(),
-    })
-  }
+  const completeManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}/complete`, { method: 'PATCH' })
 
-  const completeManifest = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}/complete`, {
-      method: 'PATCH',
-      headers: getHeaders(),
-    })
-  }
+  const cancelManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}/cancel`, { method: 'PATCH' })
 
-  const cancelManifest = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}/cancel`, {
-      method: 'PATCH',
-      headers: getHeaders(),
-    })
-  }
-
-  const allocateManifest = async (payload: {
-    sectorId: number
-    vehicleId: number
-  }) => {
-    return await $fetch(`${apiBaseUrl}/allocate`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: payload
-    })
-  }
+  const allocateManifest = (payload: AllocateManifestPayload) => 
+    $logisticsApi(`${endpoint}/allocate`, { method: 'POST', body: payload })
 
   return {
     getManifests,

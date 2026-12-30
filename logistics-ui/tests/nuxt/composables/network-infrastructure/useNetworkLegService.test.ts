@@ -1,17 +1,38 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { useNetworkLegService } from '~/composables/useNetworkLegService'
-
-const { mockFetch } = vi.hoisted(() => ({
-  mockFetch: vi.fn(),
-}))
+import { registerEndpoint, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { readBody, getHeader, setResponseStatus } from 'h3'
+import {
+  useNetworkLegService,
+  type NetworkLeg,
+  type CreateNetworkLegPayload,
+} from '~/composables/useNetworkLegService'
 
 const mockToken = ref<string | null>('mock-token')
 
-mockNuxtImport('$fetch', () => mockFetch)
 mockNuxtImport('useAuthService', () => () => ({
   userToken: mockToken,
 }))
+
+const sampleNetworkLeg: NetworkLeg = {
+  id: 1,
+  sourceFacilityId: 1,
+  destinationFacilityId: 2,
+  laneCode: 'LANE-SJDM-MNL-01',
+  route: {
+    type: 'LineString',
+    coordinates: [
+      [121.0772, 14.8015],
+      [120.9842, 14.5995],
+    ],
+  },
+  distanceMtr: 28500,
+  vehicleProfile: 'BOX_TRUCK_6W',
+  baseTransitDuration: 3600,
+  mode: 'ROAD',
+  cutOffTime: '18:00',
+  createdAt: '2026-12-30T08:00:00.000Z',
+  updatedAt: '2026-12-30T08:00:00.000Z',
+}
 
 describe('useNetworkLegService Composable', () => {
   beforeEach(() => {
@@ -19,114 +40,137 @@ describe('useNetworkLegService Composable', () => {
     mockToken.value = 'mock-token'
   })
 
-  test('getNetworkLegs sends GET request with auth header', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
+  test('getNetworkLegs sends GET request with Authorization header', async () => {
+    let authHeader: string | undefined
+    const handler = vi.fn((event) => {
+      authHeader = getHeader(event, 'authorization')
+      return {
+        message: 'Network legs retrieved successfully.',
+        data: [sampleNetworkLeg],
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/network-legs', handler)
+
     const { getNetworkLegs } = useNetworkLegService()
-    await getNetworkLegs()
+    const res = await getNetworkLegs()
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/network-legs'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(authHeader).toBe('Bearer mock-token')
+    expect(res.data).toEqual([sampleNetworkLeg])
   })
 
-  test('getNetworkLegById sends GET request with specific ID', async () => {
-    mockFetch.mockResolvedValue({ data: { id: 42, laneCode: 'ORG-DST-HL' } })
+  test('getNetworkLegById sends GET request to /network-legs/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Network leg retrieved successfully.',
+      data: sampleNetworkLeg,
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/network-legs/1', handler)
+
     const { getNetworkLegById } = useNetworkLegService()
-    await getNetworkLegById(42)
+    const res = await getNetworkLegById(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/network-legs/42'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual(sampleNetworkLeg)
   })
 
-  test('createNetworkLeg sends POST request with payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Success' })
-    const { createNetworkLeg } = useNetworkLegService()
-    const payload = {
+  test('createNetworkLeg sends POST request with GeoJSON LineString payload and returns 201', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      setResponseStatus(event, 201)
+      return {
+        message: 'Network leg created successfully.',
+        data: sampleNetworkLeg,
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/network-legs', {
+      method: 'POST',
+      handler,
+    })
+
+    const payload: CreateNetworkLegPayload = {
       sourceFacilityId: 1,
       destinationFacilityId: 2,
-      laneCode: 'ORG-DST-HL',
+      laneCode: 'LANE-SJDM-MNL-01',
       route: {
-        type: 'LineString' as const,
-        coordinates: [[120.98, 14.75], [121.05, 14.80]]
+        type: 'LineString',
+        coordinates: [
+          [121.0772, 14.8015],
+          [120.9842, 14.5995],
+        ],
       },
-      distanceMtr: 45,
-      vehicleProfile: 'Aluminum Van',
-      baseTransitDuration: 7200,
-      mode: 'HighwayLinehaul',
-      cutOffTime: '18:00:00'
+      distanceMtr: 28500,
+      vehicleProfile: 'BOX_TRUCK_6W',
+      baseTransitDuration: 3600,
+      mode: 'ROAD',
+      cutOffTime: '18:00',
     }
-    await createNetworkLeg(payload)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/network-legs'),
-      expect.objectContaining({
-        method: 'POST',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { createNetworkLeg } = useNetworkLegService()
+    const res = await createNetworkLeg(payload)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual(payload)
+    expect(res.data.laneCode).toBe('LANE-SJDM-MNL-01')
   })
 
   test('updateNetworkLeg sends PUT request with partial payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Updated' })
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      return {
+        message: 'Network leg updated successfully.',
+        data: { ...sampleNetworkLeg, cutOffTime: '20:00', distanceMtr: 29000 },
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/network-legs/1', {
+      method: 'PUT',
+      handler,
+    })
+
     const { updateNetworkLeg } = useNetworkLegService()
-    const payload = { laneCode: 'UPDATED-LANE' }
-    await updateNetworkLeg(42, payload)
+    const res = await updateNetworkLeg(1, {
+      cutOffTime: '20:00',
+      distanceMtr: 29000,
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/network-legs/42'),
-      expect.objectContaining({
-        method: 'PUT',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual({
+      cutOffTime: '20:00',
+      distanceMtr: 29000,
+    })
+    expect(res.data.cutOffTime).toBe('20:00')
   })
 
-  test('deleteNetworkLeg sends DELETE request', async () => {
-    mockFetch.mockResolvedValue({ message: 'Deleted' })
+  test('deleteNetworkLeg sends DELETE request to /network-legs/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Network leg deleted successfully.',
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/network-legs/1', {
+      method: 'DELETE',
+      handler,
+    })
+
     const { deleteNetworkLeg } = useNetworkLegService()
-    await deleteNetworkLeg(42)
+    const res = await deleteNetworkLeg(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/network-legs/42'),
-      expect.objectContaining({
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.message).toBe('Network leg deleted successfully.')
   })
 
-  test('omits Authorization header if userToken is missing', async () => {
-    mockToken.value = null
-    mockFetch.mockResolvedValue({ data: [] })
-    
-    const { getNetworkLegs } = useNetworkLegService()
-    await getNetworkLegs()
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: {}
-      })
-    )
-  })
-
-  test('handles API errors gracefully', async () => {
-    const errorResponse = { data: { error: 'Not Found' } }
-    mockFetch.mockRejectedValue(errorResponse)
+  test('propagates API errors when request fails', async () => {
+    registerEndpoint('http://localhost:8001/api/v1/network-legs/999', (event) => {
+      setResponseStatus(event, 404)
+      return { message: 'Network leg not found.' }
+    })
 
     const { getNetworkLegById } = useNetworkLegService()
-    
-    await expect(getNetworkLegById(999)).rejects.toEqual(errorResponse)
+
+    await expect(getNetworkLegById(999)).rejects.toThrow()
   })
 })

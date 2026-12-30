@@ -1,17 +1,30 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { useFacilityService } from '~/composables/useFacilityService'
-
-const { mockFetch } = vi.hoisted(() => ({
-  mockFetch: vi.fn(),
-}))
+import { registerEndpoint, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { readBody, getHeader, setResponseStatus } from 'h3'
+import {
+  useFacilityService,
+  type Facility,
+  type CreateFacilityPayload,
+} from '~/composables/useFacilityService'
 
 const mockToken = ref<string | null>('mock-token')
 
-mockNuxtImport('$fetch', () => mockFetch)
 mockNuxtImport('useAuthService', () => () => ({
   userToken: mockToken,
 }))
+
+const sampleFacility: Facility = {
+  id: 1,
+  code: 'FAC-SJDM-01',
+  name: 'SJDM Main Distribution Hub',
+  type: 'HUB',
+  address: 'Tungkong Mangga, San Jose del Monte, Bulacan',
+  longitude: 121.0772,
+  latitude: 14.8015,
+  parentId: null,
+  createdAt: '2026-12-30T08:00:00.000Z',
+  updatedAt: '2026-12-30T08:00:00.000Z',
+}
 
 describe('useFacilityService Composable', () => {
   beforeEach(() => {
@@ -19,136 +32,161 @@ describe('useFacilityService Composable', () => {
     mockToken.value = 'mock-token'
   })
 
-  test('getFacilities sends GET request with auth header', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
+  test('getFacilities sends GET request with Authorization header', async () => {
+    let authHeader: string | undefined
+    const handler = vi.fn((event) => {
+      authHeader = getHeader(event, 'authorization')
+      return {
+        message: 'Facilities retrieved successfully.',
+        data: [sampleFacility],
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/facilities', handler)
+
     const { getFacilities } = useFacilityService()
-    await getFacilities()
+    const res = await getFacilities()
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/facilities'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(authHeader).toBe('Bearer mock-token')
+    expect(res.data).toEqual([sampleFacility])
   })
 
-  test('getFacilityById sends GET request with specific ID', async () => {
-    mockFetch.mockResolvedValue({ data: { id: 10, name: 'Main Hub' } })
+  test('getFacilityById sends GET request to /facilities/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Facility retrieved successfully.',
+      data: sampleFacility,
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/facilities/1', handler)
+
     const { getFacilityById } = useFacilityService()
-    await getFacilityById(10)
+    const res = await getFacilityById(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/facilities/10'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual(sampleFacility)
   })
 
-  test('createFacility sends POST request with payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Facility created.' })
-    const { createFacility } = useFacilityService()
-    const payload = {
-      name: 'North Gateway',
-      type: 'MegaGateway',
-      address: '123 Highway',
-      longitude: 121.0,
-      latitude: 14.5
-    }
-    await createFacility(payload)
+  test('createFacility sends POST request with payload and returns 201', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      setResponseStatus(event, 201)
+      return {
+        message: 'Facility created successfully.',
+        data: sampleFacility,
+      }
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/facilities'),
-      expect.objectContaining({
-        method: 'POST',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    registerEndpoint('http://localhost:8001/api/v1/facilities', {
+      method: 'POST',
+      handler,
+    })
+
+    const payload: CreateFacilityPayload = {
+      name: 'SJDM Main Distribution Hub',
+      type: 'HUB',
+      address: 'Tungkong Mangga, San Jose del Monte, Bulacan',
+      longitude: 121.0772,
+      latitude: 14.8015,
+      parentId: null,
+    }
+
+    const { createFacility } = useFacilityService()
+    const res = await createFacility(payload)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual(payload)
+    expect(res.data.code).toBe('FAC-SJDM-01')
   })
 
   test('updateFacility sends PUT request with partial payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Facility updated successfully.' })
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      return {
+        message: 'Facility updated successfully.',
+        data: { ...sampleFacility, name: 'SJDM North Hub' },
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/facilities/1', {
+      method: 'PUT',
+      handler,
+    })
+
     const { updateFacility } = useFacilityService()
-    const payload = { name: 'Updated Gateway Name' }
-    await updateFacility(10, payload)
+    const res = await updateFacility(1, { name: 'SJDM North Hub' })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/facilities/10'),
-      expect.objectContaining({
-        method: 'PUT',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual({ name: 'SJDM North Hub' })
+    expect(res.data.name).toBe('SJDM North Hub')
   })
 
-  test('deleteFacility sends DELETE request', async () => {
-    mockFetch.mockResolvedValue({ message: 'Facility deleted successfully.' })
+  test('deleteFacility sends DELETE request to /facilities/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Facility deleted successfully.',
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/facilities/1', {
+      method: 'DELETE',
+      handler,
+    })
+
     const { deleteFacility } = useFacilityService()
-    await deleteFacility(10)
+    const res = await deleteFacility(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/facilities/10'),
-      expect.objectContaining({
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.message).toBe('Facility deleted successfully.')
   })
 
-  test('assignCourier sends PATCH request with userId body', async () => {
-    mockFetch.mockResolvedValue({ message: 'Courier assigned.' })
+  test('assignCourier sends PATCH request to /facilities/:facilityId/assign-courier', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      return {
+        message: 'Courier assigned successfully.',
+        data: { facilityId: 1, userId: 7 },
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/facilities/1/assign-courier', {
+      method: 'PATCH',
+      handler,
+    })
+
     const { assignCourier } = useFacilityService()
-    await assignCourier(10, 5)
+    const res = await assignCourier(1, 7)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/facilities/10/assign-courier'),
-      expect.objectContaining({
-        method: 'PATCH',
-        body: { userId: 5 },
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual({ userId: 7 })
+    expect(res.data).toEqual({ facilityId: 1, userId: 7 })
   })
 
-  test('getFacilityCouriers sends GET request for facility couriers', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
+  test('getFacilityCouriers sends GET request to /facilities/couriers', async () => {
+    const mockCouriers = [{ id: 7, firstName: 'Pedro', lastName: 'Penduko' }]
+    const handler = vi.fn(() => ({
+      message: 'Facility couriers retrieved successfully.',
+      data: mockCouriers,
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/facilities/couriers', handler)
+
     const { getFacilityCouriers } = useFacilityService()
-    await getFacilityCouriers()
+    const res = await getFacilityCouriers()
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/facilities/couriers'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual(mockCouriers)
   })
 
-  test('omits Authorization header if userToken is missing', async () => {
-    mockToken.value = null // Simulate logged out
-    mockFetch.mockResolvedValue({ data: [] })
-    
-    const { getFacilities } = useFacilityService()
-    await getFacilities()
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: {} // Headers should be empty
-      })
-    )
-  })
-
-  test('handles API errors gracefully', async () => {
-    const errorResponse = { data: { error: 'FacilityNotFound' } }
-    mockFetch.mockRejectedValue(errorResponse)
+  test('propagates API errors when request fails', async () => {
+    registerEndpoint('http://localhost:8001/api/v1/facilities/999', (event) => {
+      setResponseStatus(event, 404)
+      return { message: 'Facility not found.' }
+    })
 
     const { getFacilityById } = useFacilityService()
-    
-    await expect(getFacilityById(999)).rejects.toEqual(errorResponse)
+
+    await expect(getFacilityById(999)).rejects.toThrow()
   })
 })

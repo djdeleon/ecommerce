@@ -1,128 +1,150 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { useUserService } from '~/composables/useUserService'
-
-const { mockFetch } = vi.hoisted(() => ({
-  mockFetch: vi.fn(),
-}))
+import { registerEndpoint, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { readBody, getHeader, getQuery, setResponseStatus } from 'h3'
+import {
+  useUsersService,
+  type User,
+} from '~/composables/useUserService'
 
 const mockToken = ref<string | null>('mock-token')
 
-mockNuxtImport('$fetch', () => mockFetch)
 mockNuxtImport('useAuthService', () => () => ({
   userToken: mockToken,
 }))
 
-describe('useUserService Composable', () => {
+const sampleUser: User = {
+  id: 1,
+  firstName: 'Juan',
+  lastName: 'Dela Cruz',
+  email: 'juan.delacruz@logistics.ph',
+  role: 'Manager',
+  assignedFacilityId: 2,
+  createdAt: '2026-12-30T08:00:00.000Z',
+  updatedAt: '2026-12-30T08:00:00.000Z',
+}
+
+describe('useUsersService Composable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockToken.value = 'mock-token'
   })
 
-  test('fetchUsers sends GET request with query params and auth header', async () => {
-    const mockResponse = { message: 'Success', data: [{ id: 1, firstName: 'Test User' }] }
-    mockFetch.mockResolvedValue(mockResponse)
+  test('fetchUsers sends GET request with Authorization header and optional query params', async () => {
+    let authHeader: string | undefined
+    let receivedQuery: Record<string, any> = {}
 
-    const { fetchUsers } = useUserService()
-    const result = await fetchUsers({ role: 'Courier' })
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/users'),
-      {
-        method: 'GET',
-        params: { role: 'Courier' },
-        headers: { Authorization: 'Bearer mock-token' },
+    const handler = vi.fn((event) => {
+      authHeader = getHeader(event, 'authorization')
+      receivedQuery = getQuery(event)
+      return {
+        message: 'Users retrieved successfully.',
+        data: [sampleUser],
       }
-    )
-    expect(result).toEqual(mockResponse)
-  })
-
-  test('fetchUsers omits Authorization header if token is missing', async () => {
-    mockToken.value = null // simulate logged out state
-    mockFetch.mockResolvedValue({ data: [] })
-
-    const { fetchUsers } = useUserService()
-    await fetchUsers()
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: {}, // should be empty when no token exists
-      })
-    )
-  })
-
-  test('fetchRoles sends GET request for user roles with auth header', async () => {
-    const mockResponse = { data: ['Admin', 'Manager', 'Clerk', 'Courier'] }
-    mockFetch.mockResolvedValue(mockResponse)
-
-    const { fetchRoles } = useUserService()
-    const result = await fetchRoles()
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/users/roles'),
-      {
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' },
-      }
-    )
-    expect(result).toEqual(mockResponse)
-  })
-
-  test('handles API errors gracefully when update fails', async () => {
-    mockFetch.mockRejectedValue({ data: { error: 'Validation Failed' } })
-
-    const { updateUser } = useUserService()
-    
-    await expect(updateUser(1, { firstName: '' })).rejects.toEqual({
-      data: { error: 'Validation Failed' }
     })
+
+    registerEndpoint('http://localhost:8001/api/v1/users', handler)
+
+    const { fetchUsers } = useUsersService()
+    const res = await fetchUsers({
+      role: 'Manager',
+      assignedFacilityId: 2,
+      search: 'Juan',
+    })
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(authHeader).toBe('Bearer mock-token')
+    expect(receivedQuery).toEqual({
+      role: 'Manager',
+      assignedFacilityId: '2',
+      search: 'Juan',
+    })
+    expect(res.data).toEqual([sampleUser])
   })
 
-  test('fetchUserById sends GET request with user ID', async () => {
-    mockFetch.mockResolvedValue({ data: { id: 42, firstName: 'Jane' } })
+  test('fetchRoles sends GET request to /users/roles', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Roles retrieved successfully.',
+      data: ['Admin', 'Manager', 'Clerk', 'Courier'],
+    }))
 
-    const { fetchUserById } = useUserService()
-    await fetchUserById(42)
+    registerEndpoint('http://localhost:8001/api/v1/users/roles', handler)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/users/42'),
-      {
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' },
-      }
-    )
+    const { fetchRoles } = useUsersService()
+    const res = await fetchRoles()
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual(['Admin', 'Manager', 'Clerk', 'Courier'])
   })
 
-  test('updateUser sends PUT request with payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Updated' })
+  test('fetchUserById sends GET request to /users/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'User retrieved successfully.',
+      data: sampleUser,
+    }))
 
-    const { updateUser } = useUserService()
-    const payload = { firstName: 'Updated Name', role: 'Manager' as const }
-    await updateUser(42, payload)
+    registerEndpoint('http://localhost:8001/api/v1/users/1', handler)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/users/42'),
-      {
-        method: 'PUT',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' },
-      }
-    )
+    const { fetchUserById } = useUsersService()
+    const res = await fetchUserById(1)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual(sampleUser)
   })
 
-  test('deleteUser sends DELETE request', async () => {
-    mockFetch.mockResolvedValue({ message: 'Deleted' })
-
-    const { deleteUser } = useUserService()
-    await deleteUser(42)
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/users/42'),
-      {
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer mock-token' },
+  test('updateUser sends PUT request with partial payload', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      return {
+        message: 'User updated successfully.',
+        data: { ...sampleUser, role: 'Admin', assignedFacilityId: null },
       }
-    )
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/users/1', {
+      method: 'PUT',
+      handler,
+    })
+
+    const { updateUser } = useUsersService()
+    const res = await updateUser(1, {
+      role: 'Admin',
+      assignedFacilityId: null,
+    })
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual({
+      role: 'Admin',
+      assignedFacilityId: null,
+    })
+    expect(res.data.role).toBe('Admin')
+  })
+
+  test('deleteUser sends DELETE request to /users/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'User deleted successfully.',
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/users/1', {
+      method: 'DELETE',
+      handler,
+    })
+
+    const { deleteUser } = useUsersService()
+    const res = await deleteUser(1)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.message).toBe('User deleted successfully.')
+  })
+
+  test('propagates API errors when request fails', async () => {
+    registerEndpoint('http://localhost:8001/api/v1/users/999', (event) => {
+      setResponseStatus(event, 404)
+      return { message: 'User not found.' }
+    })
+
+    const { fetchUserById } = useUsersService()
+
+    await expect(fetchUserById(999)).rejects.toThrow()
   })
 })

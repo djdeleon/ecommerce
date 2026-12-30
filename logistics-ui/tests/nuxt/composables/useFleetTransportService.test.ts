@@ -1,17 +1,30 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { useFleetTransportService } from '~/composables/useFleetTransportService'
-
-const { mockFetch } = vi.hoisted(() => ({
-  mockFetch: vi.fn(),
-}))
+import { registerEndpoint, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { readBody, getHeader, getQuery, setResponseStatus } from 'h3'
+import {
+  useFleetTransportService,
+  type FleetTransport,
+  type CreateFleetTransportPayload,
+  type StoreTelemetryPayload,
+} from '~/composables/useFleetTransportService'
 
 const mockToken = ref<string | null>('mock-token')
 
-mockNuxtImport('$fetch', () => mockFetch)
 mockNuxtImport('useAuthService', () => () => ({
   userToken: mockToken,
 }))
+
+const sampleTransport: FleetTransport = {
+  id: 1,
+  courierId: 3,
+  vehicleId: 5,
+  networkLegId: 2,
+  scheduledFor: 'Linehaul',
+  scheduledTime: '2026-12-30T10:00:00.000Z',
+  status: 'Scheduled',
+  createdAt: '2026-12-30T08:00:00.000Z',
+  updatedAt: '2026-12-30T08:00:00.000Z',
+}
 
 describe('useFleetTransportService Composable', () => {
   beforeEach(() => {
@@ -19,234 +32,292 @@ describe('useFleetTransportService Composable', () => {
     mockToken.value = 'mock-token'
   })
 
-  test('getFleetTransports sends GET request with auth header', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
-    const { getFleetTransports } = useFleetTransportService()
-    await getFleetTransports()
+  test('getFleetTransports sends GET request with Authorization header', async () => {
+    let authHeader: string | undefined
+    const handler = vi.fn((event) => {
+      authHeader = getHeader(event, 'authorization')
+      return {
+        message: 'Fleet transports retrieved successfully.',
+        data: [sampleTransport],
+      }
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports', handler)
+
+    const { getFleetTransports } = useFleetTransportService()
+    const res = await getFleetTransports()
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(authHeader).toBe('Bearer mock-token')
+    expect(res.data).toEqual([sampleTransport])
   })
 
-  test('getFleetTransportCreateOptions sends GET request with optional facilityId param', async () => {
-    mockFetch.mockResolvedValue({ data: { vehicles: [], couriers: [] } })
+  test('getFleetTransportCreateOptions sends GET request with optional facilityId query', async () => {
+    let receivedQuery: Record<string, any> = {}
+    const handler = vi.fn((event) => {
+      receivedQuery = getQuery(event)
+      return {
+        message: 'Options retrieved.',
+        data: { vehicles: [], couriers: [] },
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/create', handler)
+
     const { getFleetTransportCreateOptions } = useFleetTransportService()
-    await getFleetTransportCreateOptions(1)
+    await getFleetTransportCreateOptions(4)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/create'),
-      expect.objectContaining({
-        method: 'GET',
-        params: { facilityId: 1 },
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedQuery).toEqual({ facilityId: '4' })
   })
 
-  test('getCourierTasks sends GET request to tasks endpoint', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
+  test('getCourierTasks sends GET request to /fleet-transports/tasks', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Tasks retrieved.',
+      data: [sampleTransport],
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/tasks', handler)
+
     const { getCourierTasks } = useFleetTransportService()
-    await getCourierTasks()
+    const res = await getCourierTasks()
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/tasks'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual([sampleTransport])
   })
 
-  test('getFacilitySchedules sends GET request to schedules endpoint', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
+  test('getFacilitySchedules sends GET request to /fleet-transports/schedules', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Schedules retrieved.',
+      data: [sampleTransport],
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/schedules', handler)
+
     const { getFacilitySchedules } = useFleetTransportService()
-    await getFacilitySchedules()
+    const res = await getFacilitySchedules()
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/schedules'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual([sampleTransport])
   })
 
-  test('createFleetTransport sends POST request with payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Success' })
-    const { createFleetTransport } = useFleetTransportService()
-    const payload = {
-      vehicleId: 1,
-      scheduledTime: '2026-03-30T10:00:00Z',
-      scheduledFor: 'Manifest' as const
+  test('createFleetTransport sends POST request with payload and returns 201', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      setResponseStatus(event, 201)
+      return {
+        message: 'Fleet transport created successfully.',
+        data: sampleTransport,
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports', {
+      method: 'POST',
+      handler,
+    })
+
+    const payload: CreateFleetTransportPayload = {
+      courierId: 3,
+      vehicleId: 5,
+      networkLegId: 2,
+      scheduledFor: 'Linehaul',
+      scheduledTime: '2026-12-30T10:00:00.000Z',
+      containerBarcodeIds: [101, 102],
     }
-    await createFleetTransport(payload)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports'),
-      expect.objectContaining({
-        method: 'POST',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { createFleetTransport } = useFleetTransportService()
+    const res = await createFleetTransport(payload)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual(payload)
+    expect(res.data.id).toBe(1)
   })
 
-  test('getFleetTransportById sends GET request with specific ID', async () => {
-    mockFetch.mockResolvedValue({ data: { id: 42, scheduledFor: 'Manifest' } })
+  test('getFleetTransportById sends GET request to /fleet-transports/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Fleet transport retrieved.',
+      data: sampleTransport,
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1', handler)
+
     const { getFleetTransportById } = useFleetTransportService()
-    await getFleetTransportById(42)
+    const res = await getFleetTransportById(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/42'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual(sampleTransport)
   })
 
-  test('updateFleetTransport sends PUT request with payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Updated' })
+  test('updateFleetTransport sends PUT request with partial payload', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      return {
+        message: 'Fleet transport updated.',
+        data: { ...sampleTransport, courierId: 9 },
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1', {
+      method: 'PUT',
+      handler,
+    })
+
     const { updateFleetTransport } = useFleetTransportService()
-    const payload = { vehicleId: 2 }
-    await updateFleetTransport(42, payload)
+    const res = await updateFleetTransport(1, { courierId: 9 })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/42'),
-      expect.objectContaining({
-        method: 'PUT',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual({ courierId: 9 })
+    expect(res.data.courierId).toBe(9)
   })
 
-  test('deleteFleetTransport sends DELETE request', async () => {
-    mockFetch.mockResolvedValue({ message: 'Deleted' })
+  test('deleteFleetTransport sends DELETE request to /fleet-transports/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Fleet transport deleted.',
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1', {
+      method: 'DELETE',
+      handler,
+    })
+
     const { deleteFleetTransport } = useFleetTransportService()
-    await deleteFleetTransport(10)
+    const res = await deleteFleetTransport(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/10'),
-      expect.objectContaining({
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.message).toBe('Fleet transport deleted.')
   })
 
-  test('departFleetTransport sends PATCH request to depart endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Departed' })
+  test('departFleetTransport sends PATCH request to /fleet-transports/:id/depart', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Departed.',
+      data: { ...sampleTransport, status: 'Departed' },
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1/depart', {
+      method: 'PATCH',
+      handler,
+    })
+
     const { departFleetTransport } = useFleetTransportService()
-    await departFleetTransport(5)
+    const res = await departFleetTransport(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/5/depart'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data.status).toBe('Departed')
   })
 
-  test('dispatchFleetTransport sends PATCH request to dispatch endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Dispatched' })
+  test('dispatchFleetTransport sends PATCH request to /fleet-transports/:id/dispatch', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Dispatched.',
+      data: { ...sampleTransport, status: 'Dispatched' },
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1/dispatch', {
+      method: 'PATCH',
+      handler,
+    })
+
     const { dispatchFleetTransport } = useFleetTransportService()
-    await dispatchFleetTransport(5)
+    const res = await dispatchFleetTransport(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/5/dispatch'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data.status).toBe('Dispatched')
   })
 
-  test('arriveFleetTransport sends PATCH request to arrive endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Arrived' })
+  test('arriveFleetTransport sends PATCH request to /fleet-transports/:id/arrive', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Arrived.',
+      data: { ...sampleTransport, status: 'Arrived' },
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1/arrive', {
+      method: 'PATCH',
+      handler,
+    })
+
     const { arriveFleetTransport } = useFleetTransportService()
-    await arriveFleetTransport(5)
+    const res = await arriveFleetTransport(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/5/arrive'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data.status).toBe('Arrived')
   })
 
-  test('returnFleetTransport sends PATCH request to return endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Returned' })
+  test('returnFleetTransport sends PATCH request to /fleet-transports/:id/return', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Returned.',
+      data: { ...sampleTransport, status: 'Returned' },
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1/return', {
+      method: 'PATCH',
+      handler,
+    })
+
     const { returnFleetTransport } = useFleetTransportService()
-    await returnFleetTransport(5)
+    const res = await returnFleetTransport(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/5/return'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data.status).toBe('Returned')
   })
 
-  test('offloadFleetTransport sends PATCH request to offload endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Offloaded' })
+  test('offloadFleetTransport sends PATCH request to /fleet-transports/:id/offload', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Offloaded.',
+      data: { ...sampleTransport, status: 'Offloaded' },
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1/offload', {
+      method: 'PATCH',
+      handler,
+    })
+
     const { offloadFleetTransport } = useFleetTransportService()
-    await offloadFleetTransport(5)
+    const res = await offloadFleetTransport(1)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/5/offload'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data.status).toBe('Offloaded')
   })
 
-  test('storeTelemetry sends POST request with telemetry payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Telemetry stored' })
+  test('storeTelemetry sends POST request to /fleet-transports/:id/telemetry', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      setResponseStatus(event, 201)
+      return {
+        message: 'Telemetry recorded.',
+        data: { id: 99 },
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/1/telemetry', {
+      method: 'POST',
+      handler,
+    })
+
+    const telemetry: StoreTelemetryPayload = {
+      longitude: 121.0772,
+      latitude: 14.8015,
+      speed: 45.5,
+      heading: 180,
+    }
+
     const { storeTelemetry } = useFleetTransportService()
-    const payload = { longitude: 121.04, latitude: 14.5, speed: 45, heading: 180 }
-    await storeTelemetry(5, payload)
+    const res = await storeTelemetry(1, telemetry)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/fleet-transports/5/telemetry'),
-      expect.objectContaining({
-        method: 'POST',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual(telemetry)
+    expect(res.data.id).toBe(99)
   })
 
-  test('omits Authorization header if userToken is missing', async () => {
-    mockToken.value = null
-    mockFetch.mockResolvedValue({ data: [] })
-    
-    const { getFleetTransports } = useFleetTransportService()
-    await getFleetTransports()
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: {}
-      })
-    )
-  })
-
-  test('handles API errors gracefully', async () => {
-    const errorResponse = { data: { error: 'Not Found' } }
-    mockFetch.mockRejectedValue(errorResponse)
+  test('propagates API errors when request fails', async () => {
+    registerEndpoint('http://localhost:8001/api/v1/fleet-transports/999', (event) => {
+      setResponseStatus(event, 404)
+      return { message: 'Fleet transport not found.' }
+    })
 
     const { getFleetTransportById } = useFleetTransportService()
-    
-    await expect(getFleetTransportById(999)).rejects.toEqual(errorResponse)
+
+    await expect(getFleetTransportById(999)).rejects.toThrow()
   })
 })

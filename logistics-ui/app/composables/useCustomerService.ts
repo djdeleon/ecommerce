@@ -1,1 +1,0 @@
-// fetch all parcels of the customer

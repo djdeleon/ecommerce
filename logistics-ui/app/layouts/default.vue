@@ -238,6 +238,26 @@ function getItems(state: 'collapsed' | 'expanded') {
           : []
     },
     {
+      label: 'Utilities',
+      icon: 'i-lucide-boxes',
+      defaultOpen: true,
+      children:
+        state === 'expanded'
+          ? [
+            {
+              label: 'Container Profiles',
+              icon: 'i-lucide-layers',
+              to: '/admin/utilities/container-profiles'
+            },
+            {
+              label: 'Containers',
+              icon: 'i-lucide-package-open',
+              to: '/admin/utilities/containers'
+            }
+          ]
+          : []
+    },
+    {
       label: 'Tracking Numbers',
       icon: 'i-lucide-barcode',
       to: '/admin/tracking-numbers',

@@ -1,81 +1,69 @@
+export interface GeoJsonLineString {
+  type: 'LineString'
+  coordinates: number[][]
+}
+
+export interface NetworkLeg {
+  id: number
+  sourceFacilityId: number
+  destinationFacilityId: number
+  laneCode: string
+  route: GeoJsonLineString
+  distanceMtr: number
+  vehicleProfile: string
+  baseTransitDuration: number
+  mode: string
+  cutOffTime: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface CreateNetworkLegPayload {
+  sourceFacilityId: number
+  destinationFacilityId: number
+  laneCode: string
+  route: GeoJsonLineString
+  distanceMtr: number
+  vehicleProfile: string
+  baseTransitDuration: number
+  mode: string
+  cutOffTime: string
+}
+
+export type UpdateNetworkLegPayload = Partial<CreateNetworkLegPayload>
+
 export const useNetworkLegService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/network-legs'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getNetworkLegs = () =>
+    $logisticsApi<ApiResponse<NetworkLeg[]>>(endpoint)
 
-  const getNetworkLegs = async () => {
-    return await $fetch(`${apiBase}/network-legs`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getNetworkLegById = (id: number) =>
+    $logisticsApi<ApiResponse<NetworkLeg>>(`${endpoint}/${id}`)
 
-  const getNetworkLegById = async (id: number) => {
-    return await $fetch(`${apiBase}/network-legs/${id}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const createNetworkLeg = async (payload: {
-    sourceFacilityId: number
-    destinationFacilityId: number
-    laneCode: string
-    route: {
-      type: "LineString"
-      coordinates: number[][]
-    }
-    distanceMtr: number
-    vehicleProfile: string
-    baseTransitDuration: number
-    mode: string
-    cutOffTime: string
-  }) => {
-    return await $fetch(`${apiBase}/network-legs`, {
+  const createNetworkLeg = (payload: CreateNetworkLegPayload) =>
+    $logisticsApi<ApiResponse<NetworkLeg>>(endpoint, {
       method: 'POST',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const updateNetworkLeg = async (id: number, payload: {
-    sourceFacilityId?: number
-    destinationFacilityId?: number
-    laneCode?: string
-    route?: {
-      type: "LineString"
-      coordinates: number[][]
-    }
-    distanceMtr?: number
-    vehicleProfile?: string
-    baseTransitDuration?: number
-    mode?: string
-    cutOffTime?: string
-  }) => {
-    return await $fetch(`${apiBase}/network-legs/${id}`, {
+  const updateNetworkLeg = (id: number, payload: UpdateNetworkLegPayload) =>
+    $logisticsApi<ApiResponse<NetworkLeg>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const deleteNetworkLeg = async (id: number) => {
-    return await $fetch(`${apiBase}/network-legs/${id}`, {
+  const deleteNetworkLeg = (id: number) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
   return {
     getNetworkLegs,
     getNetworkLegById,
     createNetworkLeg,
     updateNetworkLeg,
-    deleteNetworkLeg
+    deleteNetworkLeg,
   }
 }

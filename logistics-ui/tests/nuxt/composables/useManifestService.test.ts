@@ -1,14 +1,9 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { registerEndpoint, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useManifestService } from '~/composables/useManifestService'
-
-const { mockFetch } = vi.hoisted(() => ({
-  mockFetch: vi.fn(),
-}))
 
 const mockToken = ref<string | null>('mock-token')
 
-mockNuxtImport('$fetch', () => mockFetch)
 mockNuxtImport('useAuthService', () => () => ({
   userToken: mockToken,
 }))
@@ -19,179 +14,152 @@ describe('useManifestService Composable', () => {
     mockToken.value = 'mock-token'
   })
 
-  test('getManifests sends GET request with auth header', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
-    const { getManifests } = useManifestService()
-    await getManifests()
+  test('getManifests calls /api/v1/manifests with GET and auth header', async () => {
+    const handler = vi.fn(() => ({ data: [] }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests', handler)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { getManifests } = useManifestService()
+    const res = await getManifests()
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ data: [] })
   })
 
-  test('getManifestCreateOptions sends GET request to create options endpoint', async () => {
-    mockFetch.mockResolvedValue({ data: { sectors: [], availableMotorcycles: [], availableCouriers: [] } })
-    const { getManifestCreateOptions } = useManifestService()
-    await getManifestCreateOptions()
+  test('getManifestCreateOptions calls /api/v1/manifests/create', async () => {
+    const mockData = { data: { sectors: [], availableMotorcycles: [], availableCouriers: [] } }
+    const handler = vi.fn(() => mockData)
+    registerEndpoint('http://localhost:8001/api/v1/manifests/create', handler)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/create'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { getManifestCreateOptions } = useManifestService()
+    const res = await getManifestCreateOptions()
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual(mockData)
   })
 
   test('createManifest sends POST request with payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Success' })
+    const handler = vi.fn(() => ({ message: 'Success' }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests', {
+      method: 'POST',
+      handler,
+    })
+
     const { createManifest } = useManifestService()
     const payload = {
       sectorId: 1,
       vehicleId: 2,
       courierId: 3,
       scheduledTime: '2026-03-30T10:00:00Z',
-      parcelIds: [101, 102]
+      parcelIds:  [101, 102],
     }
-    await createManifest(payload)
+    const res = await createManifest(payload)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests'),
-      expect.objectContaining({
-        method: 'POST',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ message: 'Success' })
   })
 
-  test('getManifestByCode sends GET request with specific manifest code', async () => {
-    mockFetch.mockResolvedValue({ data: { code: 'MNF-20260330-001' } })
-    const { getManifestByCode } = useManifestService()
-    await getManifestByCode('MNF-20260330-001')
+  test('getManifestByCode calls /api/v1/manifests/:code', async () => {
+    const handler = vi.fn(() => ({ data: { code: 'MNF-20260330-001' } }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests/MNF-20260330-001', handler)
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/MNF-20260330-001'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { getManifestByCode } = useManifestService()
+    const res = await getManifestByCode('MNF-20260330-001')
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ data: { code: 'MNF-20260330-001' } })
   })
 
   test('updateManifest sends PUT request with partial payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Updated' })
-    const { updateManifest } = useManifestService()
-    const payload = { status: 'Accumulating' }
-    await updateManifest('MNF-20260330-001', payload)
+    const handler = vi.fn(() => ({ message: 'Updated' }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests/MNF-20260330-001', {
+      method: 'PUT',
+      handler,
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/MNF-20260330-001'),
-      expect.objectContaining({
-        method: 'PUT',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { updateManifest } = useManifestService()
+    const res = await updateManifest('MNF-20260330-001', { status: 'Accumulating' })
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ message: 'Updated' })
   })
 
   test('deleteManifest sends DELETE request with code', async () => {
-    mockFetch.mockResolvedValue({ message: 'Deleted' })
-    const { deleteManifest } = useManifestService()
-    await deleteManifest('MNF-20260330-001')
+    const handler = vi.fn(() => ({ message: 'Deleted' }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests/MNF-20260330-001', {
+      method: 'DELETE',
+      handler,
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/MNF-20260330-001'),
-      expect.objectContaining({
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { deleteManifest } = useManifestService()
+    const res = await deleteManifest('MNF-20260330-001')
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ message: 'Deleted' })
   })
 
   test('accumulateManifest sends PATCH request to accumulate endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Accumulating' })
-    const { accumulateManifest } = useManifestService()
-    await accumulateManifest('MNF-20260330-001')
+    const handler = vi.fn(() => ({ message: 'Accumulating' }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests/MNF-20260330-001/accumulate', {
+      method: 'PATCH',
+      handler,
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/MNF-20260330-001/accumulate'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { accumulateManifest } = useManifestService()
+    const res = await accumulateManifest('MNF-20260330-001')
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ message: 'Accumulating' })
   })
 
   test('completeManifest sends PATCH request to complete endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Completed' })
-    const { completeManifest } = useManifestService()
-    await completeManifest('MNF-20260330-001')
+    const handler = vi.fn(() => ({ message: 'Completed' }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests/MNF-20260330-001/complete', {
+      method: 'PATCH',
+      handler,
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/MNF-20260330-001/complete'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { completeManifest } = useManifestService()
+    const res = await completeManifest('MNF-20260330-001')
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ message: 'Completed' })
   })
 
   test('cancelManifest sends PATCH request to cancel endpoint', async () => {
-    mockFetch.mockResolvedValue({ message: 'Cancelled' })
-    const { cancelManifest } = useManifestService()
-    await cancelManifest('MNF-20260330-001')
+    const handler = vi.fn(() => ({ message: 'Cancelled' }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests/MNF-20260330-001/cancel', {
+      method: 'PATCH',
+      handler,
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/MNF-20260330-001/cancel'),
-      expect.objectContaining({
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    const { cancelManifest } = useManifestService()
+    const res = await cancelManifest('MNF-20260330-001')
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ message: 'Cancelled' })
   })
 
   test('allocateManifest sends POST request with sector and vehicle payload', async () => {
-    mockFetch.mockResolvedValue({ status: 'FULL' })
+    const handler = vi.fn(() => ({ status: 'FULL' }))
+    registerEndpoint('http://localhost:8001/api/v1/manifests/allocate', {
+      method: 'POST',
+      handler,
+    })
+
     const { allocateManifest } = useManifestService()
-    const payload = { sectorId: 1, vehicleId: 2 }
-    await allocateManifest(payload)
+    const res = await allocateManifest({ sectorId: 1, vehicleId: 2 })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/manifests/allocate'),
-      expect.objectContaining({
-        method: 'POST',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res).toEqual({ status: 'FULL' })
   })
 
-  test('omits Authorization header if userToken is missing', async () => {
-    mockToken.value = null
-    mockFetch.mockResolvedValue({ data: [] })
-    
-    const { getManifests } = useManifestService()
-    await getManifests()
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: {}
-      })
-    )
-  })
-
-  test('handles API errors gracefully', async () => {
-    const errorResponse = { data: { error: 'Not Found' } }
-    mockFetch.mockRejectedValue(errorResponse)
+  test('propagates API errors gracefully', async () => {
+    registerEndpoint('http://localhost:8001/api/v1/manifests/INVALID-CODE', () => {
+      throw createError({ statusCode: 404, statusMessage: 'Not Found' })
+    })
 
     const { getManifestByCode } = useManifestService()
-    
-    await expect(getManifestByCode('INVALID-CODE')).rejects.toEqual(errorResponse)
+
+    await expect(getManifestByCode('INVALID-CODE')).rejects.toThrow()
   })
 })

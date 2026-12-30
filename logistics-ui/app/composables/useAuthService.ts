@@ -1,35 +1,62 @@
+export interface AuthUser {
+  id: number
+  firstName: string
+  lastName: string
+  email: string
+  role: string
+  assignedFacilityId?: number | null
+}
+
+export interface RegisterPayload {
+  firstName: string
+  lastName: string
+  email: string
+  password: string
+  role?: string
+  assignedFacilityId?: number | null
+}
+
+export interface LoginPayload {
+  email: string
+  password: string
+}
+
+export interface LoginResponse {
+  token: string
+  user: AuthUser
+}
+
 export const useAuthService = () => {
-  const config = useRuntimeConfig()
-  const apiBase = `${config.public.logisticsApi}/api/v1` || 'http://localhost:8001'
+  const { $logisticsApi } = useNuxtApp()
 
-  const registerUser = async (payload: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    password: string;
-    role?: string;
-    assignedFacilityId?: number | null;
-  }) => {
-    return await $fetch(`${apiBase}/users/register`, {
+  const user = useState<AuthUser | null>('auth_user', () => {
+    if (import.meta.client) {
+      const storedUser = localStorage.getItem('user')
+      return storedUser ? JSON.parse(storedUser) : null
+    }
+    return null
+  })
+
+  const userToken = useState<string | null>('auth_token', () => {
+    if (import.meta.client) {
+      return localStorage.getItem('token')
+    }
+    return null
+  })
+
+  const registerUser = (payload: RegisterPayload) =>
+    $logisticsApi('/users/register', {
       method: 'POST',
-      body: payload
+      body: payload,
     })
-  }
 
-  const loginUser = async (payload: {
-    email: string;
-    password: string;
-  }) => {
-    return await $fetch(`${apiBase}/users/login`, {
+  const loginUser = (payload: LoginPayload) =>
+    $logisticsApi<LoginResponse>('/users/login', {
       method: 'POST',
-      body: payload
+      body: payload,
     })
-  }
 
-  const user = useState<any>('auth_user', () => null)
-  const userToken = useState<any>('auth_token', () => null)
-
-  const setUser = (data: any) => {
+  const setUser = (data: LoginResponse) => {
     const token = data?.token
     const loggedInUser = data?.user
 
@@ -67,5 +94,13 @@ export const useAuthService = () => {
     navigateTo('/admin/login')
   }
 
-  return { registerUser, loginUser, user, userToken, setUser, loadUser, logout }
+  return {
+    registerUser,
+    loginUser,
+    user,
+    userToken,
+    setUser,
+    loadUser,
+    logout,
+  }
 }

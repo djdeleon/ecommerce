@@ -1,72 +1,59 @@
+export type LinehaulStatus = 'Scheduled' | 'InTransit' | 'Completed' | 'Cancelled'
+
+export interface Linehaul {
+  id: number
+  networkLegId: number
+  fleetTransportId: number
+  code: string
+  status: LinehaulStatus
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateLinehaulPayload {
+  connectedToFacilityId: number
+  courierId?: number
+  vehicleId: number
+  scheduledTime: string
+  containerBarcodeIds: number[]
+}
+
+export interface UpdateLinehaulPayload {
+  networkLegId?: number
+  status?: LinehaulStatus
+  totalWeightGrams?: number
+  totalVolumeCbm?: number
+}
+
 export const useLinehaulService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const module = 'linehauls'
-  const apiBaseUrl = `${apiBase}/${module}`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/linehauls'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getLinehauls = () =>
+    $logisticsApi<ApiResponse<Linehaul[]>>(endpoint)
 
-  const getLinehauls = async () => {
-    return await $fetch(apiBaseUrl, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getLinehaulAllocateOptions = () =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/allocate`)
 
-  const getLinehaulAllocateOptions = async () => {
-    return await $fetch(`${apiBaseUrl}/allocate`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const createLinehaul = async (payload: {
-    connectedToFacilityId: number
-    courierId?: number | null
-    vehicleId: number
-    scheduledTime: string
-    containerBarcodeIds: number[]
-  }) => {
-    return await $fetch(apiBaseUrl, {
+  const createLinehaul = (payload: CreateLinehaulPayload) =>
+    $logisticsApi<ApiResponse<Linehaul>>(endpoint, {
       method: 'POST',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
-  const getLinehaulByCode = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getLinehaulByCode = (code: string) =>
+    $logisticsApi<ApiResponse<Linehaul>>(`${endpoint}/${code}`)
 
-  const updateLinehaul = async (
-    code: string,
-    payload: {
-      networkLegId?: number
-      status?: 'Scheduled' | 'InTransit' | 'Completed' | 'Cancelled'
-      totalWeightGrams?: number
-      totalVolumeCbm?: number
-    }
-  ) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
+  const updateLinehaul = (code: string, payload: UpdateLinehaulPayload) =>
+    $logisticsApi<ApiResponse<Linehaul>>(`${endpoint}/${code}`, {
       method: 'PUT',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
-  const deleteLinehaul = async (code: string) => {
-    return await $fetch(`${apiBaseUrl}/${code}`, {
+  const deleteLinehaul = (code: string) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${code}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
   return {
     getLinehauls,
@@ -74,6 +61,6 @@ export const useLinehaulService = () => {
     createLinehaul,
     getLinehaulByCode,
     updateLinehaul,
-    deleteLinehaul
+    deleteLinehaul,
   }
 }

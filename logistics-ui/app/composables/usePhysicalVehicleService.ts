@@ -1,57 +1,48 @@
+export type PhysicalVehicleStatus = 'Available' | 'In Use' | 'Maintenance' | 'Inactive'
+
 export interface PhysicalVehiclePayload {
   plateNumber: string
   vin?: string
   vehicleProfileId: number
-  status: 'Available' | 'In Use' | 'Maintenance' | 'Inactive'
+  status: PhysicalVehicleStatus
   currentMileage?: number
 }
 
-export const usePhysicalVehicleService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const { userToken } = useAuthService()
+export interface PhysicalVehicle extends PhysicalVehiclePayload {
+  id: number
+  createdAt?: string
+  updatedAt?: string
+}
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+export const usePhysicalVehiclesService = () => {
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/physical-vehicles'
 
-  const getPhysicalVehicles = async () => {
-    return await $fetch(`${apiBase}/physical-vehicles`, {
-      method: 'GET',
-      headers: getHeaders(),
-    })
-  }
+  const getPhysicalVehicles = () =>
+    $logisticsApi<ApiResponse<PhysicalVehicle[]>>(endpoint)
 
-  const getPhysicalVehicleById = async (id: number | string) => {
-    return await $fetch(`${apiBase}/physical-vehicles/${id}`, {
-      method: 'GET',
-      headers: getHeaders(),
-    })
-  }
+  const getPhysicalVehicleById = (id: number | string) =>
+    $logisticsApi<ApiResponse<PhysicalVehicle>>(`${endpoint}/${id}`)
 
-  const createPhysicalVehicle = async (payload: PhysicalVehiclePayload) => {
-    return await $fetch(`${apiBase}/physical-vehicles`, {
+  const createPhysicalVehicle = (payload: PhysicalVehiclePayload) =>
+    $logisticsApi<ApiResponse<PhysicalVehicle>>(endpoint, {
       method: 'POST',
       body: payload,
-      headers: getHeaders(),
     })
-  }
 
-  const updatePhysicalVehicle = async (id: number | string, payload: Partial<PhysicalVehiclePayload>) => {
-    return await $fetch(`${apiBase}/physical-vehicles/${id}`, {
+  const updatePhysicalVehicle = (
+    id: number | string,
+    payload: Partial<PhysicalVehiclePayload>
+  ) =>
+    $logisticsApi<ApiResponse<PhysicalVehicle>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders(),
     })
-  }
 
-  const deletePhysicalVehicle = async (id: number | string) => {
-    return await $fetch(`${apiBase}/physical-vehicles/${id}`, {
+  const deletePhysicalVehicle = (id: number | string) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders(),
     })
-  }
 
   return {
     getPhysicalVehicles,
@@ -61,3 +52,5 @@ export const usePhysicalVehicleService = () => {
     deletePhysicalVehicle,
   }
 }
+
+export const usePhysicalVehicleService = usePhysicalVehiclesService

@@ -299,7 +299,7 @@ const initMap = (facilityData: any) => {
           try {
             const parsed = JSON.parse(loc)
             coords = parsed.coordinates || parsed
-          } catch {}
+          } catch { }
         }
       }
 
@@ -367,8 +367,7 @@ const openViewModal = async (code: string) => {
   try {
     const res: any = await getManifestByCode(code)
     viewingManifest.value = res.data || res
-  } catch (err: any) {
-    toast.add({ title: 'Viewing Failed', description: err?.data?.message, color: 'error' })
+  } catch {
     isViewModalOpen.value = false
   } finally {
     loadingDetails.value = false
@@ -389,8 +388,7 @@ const loadManifests = async () => {
       await nextTick()
       initMap(responseData.facility)
     }
-  } catch (err: any) {
-    toast.add({ title: 'Loading Lists Failed', description: err?.data?.message, color: 'error' })
+  } catch {
   } finally {
     loading.value = false
   }
@@ -457,8 +455,7 @@ const openAllocateModal = async () => {
     availableSectors.value = optionsData.sectors || []
     availableVehicles.value = optionsData.availableMotorcycles || []
     availableCouriers.value = optionsData.availableCouriers || []
-  } catch (err: any) {
-    toast.add({ title: 'Failed to Load Options', description: err?.data?.message, color: 'error' })
+  } catch {
   } finally {
     loadingOptions.value = false
   }
@@ -508,8 +505,7 @@ const handleAllocateParcels = async () => {
     })
     allocationResult.value = res.data || res
     toast.add({ title: 'Allocation Successful', description: 'Parcels successfully calculated for vehicle capacity.', color: 'success' })
-  } catch (err: any) {
-    toast.add({ title: 'Allocation Failed', description: err?.data?.message, color: 'error' })
+  } catch {
   } finally {
     saving.value = false
   }
@@ -529,30 +525,6 @@ const proceedToConfirmModal = () => {
   isConfirmCreateModalOpen.value = true
 }
 
-const handleCreateManifestFromAllocation = async () => {
-  if (!allocationResult.value || !allocationResult.value.parcels) return
-
-  saving.value = true
-  try {
-    const parcelIds = allocationResult.value.parcels.map((p: any) => p.id)
-    const res: any = await createManifest({
-      sectorId: Number(allocationForm.sectorId),
-      vehicleId: Number(allocationForm.vehicleId),
-      courierId: allocationForm.courierId ? Number(allocationForm.courierId) : null,
-      scheduledTime: allocationForm.scheduledTime,
-      parcelIds
-    })
-
-    isAllocateModalOpen.value = false
-    toast.add({ title: 'Manifest Created', description: res.message || 'Manifest successfully stored and routed.', color: 'success' })
-    await loadManifests()
-  } catch (err: any) {
-    toast.add({ title: 'Creation Failed', description: err?.data?.message, color: 'error' })
-  } finally {
-    saving.value = false
-  }
-}
-
 const handleStoreManifest = async () => {
   if (!finalManifestForm.courierId) {
     toast.add({ title: 'Validation Error', description: 'Please assign a courier before generating the manifest.', color: 'warning' })
@@ -566,8 +538,7 @@ const handleStoreManifest = async () => {
     isConfirmCreateModalOpen.value = false
     toast.add({ title: 'Manifest Created', description: res.message || 'Manifest successfully stored and routed.', color: 'success' })
     await loadManifests()
-  } catch (err: any) {
-    toast.add({ title: 'Creation Failed', description: err?.data?.message, color: 'error' })
+  } catch {
   } finally {
     saving.value = false
   }
@@ -586,8 +557,7 @@ const handleSaveManifest = async () => {
     isModalOpen.value = false
     toast.add({ title: 'Updated', description: res.message || 'Manifest updated successfully', color: 'success' })
     await loadManifests()
-  } catch (err: any) {
-    toast.add({ title: 'Update Failed', description: err?.data?.message, color: 'error' })
+  } catch {
   } finally {
     saving.value = false
   }
@@ -601,8 +571,7 @@ const handleConfirmDelete = async () => {
     isDeleteModalOpen.value = false
     toast.add({ title: 'Deleted', description: res.message || 'Manifest deleted successfully', color: 'success' })
     await loadManifests()
-  } catch (err: any) {
-    toast.add({ title: 'Deletion Failed', description: err?.data?.message, color: 'error' })
+  } catch {
     isDeleteModalOpen.value = false
   } finally {
     saving.value = false
@@ -670,12 +639,14 @@ headerActions.value = h(UButton, {
     <!-- Manifests Table -->
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <div class="overflow-x-auto">
-        <UTable ref="table" v-model:pagination="pagination" v-model:sorting="sorting" :data="manifests" :columns="columns"
-          :loading="loading" :pagination-options="{
+        <UTable ref="table" v-model:pagination="pagination" v-model:sorting="sorting" :data="manifests"
+          :columns="columns" :loading="loading" :pagination-options="{
             getPaginationRowModel: getPaginationRowModel()
           }" class="w-full min-w-[700px]">
           <template #status-cell="{ row }">
-            <UBadge :color="row.original.status === 'Completed' ? 'success' : row.original.status === 'Dispatched' ? 'info' : row.original.status === 'Scheduled' ? 'warning' : 'error'" variant="subtle">
+            <UBadge
+              :color="row.original.status === 'Completed' ? 'success' : row.original.status === 'Dispatched' ? 'info' : row.original.status === 'Scheduled' ? 'warning' : 'error'"
+              variant="subtle">
               {{ row.original.status }}
             </UBadge>
           </template>
@@ -715,10 +686,12 @@ headerActions.value = h(UButton, {
           <div class="flex justify-between items-center border-b border-gray-800 pb-4">
             <h3 class="text-lg font-semibold">Allocate Parcels to Vehicle</h3>
             <div class="flex items-center gap-3">
-              <UBadge v-if="allocationResult" :color="allocationResult.status === 'FULL' ? 'error' : 'warning'" variant="subtle">
+              <UBadge v-if="allocationResult" :color="allocationResult.status === 'FULL' ? 'error' : 'warning'"
+                variant="subtle">
                 {{ allocationResult.status }}
               </UBadge>
-              <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" @click="isAllocateModalOpen = false" />
+              <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm"
+                @click="isAllocateModalOpen = false" />
             </div>
           </div>
 
@@ -730,24 +703,16 @@ headerActions.value = h(UButton, {
           <div v-else class="space-y-4">
             <div>
               <label class="block text-xs font-medium text-gray-400 mb-1">Select Sector *</label>
-              <USelect
-                v-model="allocationForm.sectorId"
+              <USelect v-model="allocationForm.sectorId"
                 :items="availableSectors.map((s: any) => ({ label: `${s.code} (ID: ${s.id})`, value: s.id }))"
-                value-attribute="value"
-                placeholder="Choose Sector..."
-                class="w-full"
-              />
+                value-attribute="value" placeholder="Choose Sector..." class="w-full" />
             </div>
 
             <div>
               <label class="block text-xs font-medium text-gray-400 mb-1">Select Available Motorcycle *</label>
-              <USelect
-                v-model="allocationForm.vehicleId"
+              <USelect v-model="allocationForm.vehicleId"
                 :items="availableVehicles.map((v: any) => ({ label: `${v.plateNumber} (${v.vehicleProfile?.modelName || 'Motorcycle'})`, value: v.id }))"
-                value-attribute="value"
-                placeholder="Choose Vehicle..."
-                class="w-full"
-              />
+                value-attribute="value" placeholder="Choose Vehicle..." class="w-full" />
             </div>
 
             <div v-if="!allocationResult" class="pt-2">
@@ -757,12 +722,13 @@ headerActions.value = h(UButton, {
 
           <!-- SECTION 2: ALLOCATION RESULTS & METRICS -->
           <div v-if="allocationResult" class="mt-6 pt-4 border-t border-gray-800 space-y-4">
-            
+
             <!-- Sector Summary Info -->
             <div class="text-xs bg-gray-800/40 p-3 rounded-lg border border-gray-800 space-y-1">
               <p><span class="font-semibold text-gray-400">Sector:</span> {{ allocationResult.sector?.code }}</p>
               <p><span class="font-semibold text-gray-400">Total Parcels:</span> {{ allocationResult.totalParcels }}</p>
-              <p><span class="font-semibold text-gray-400">Total Declared Value:</span> ${{ allocationResult.totalDeclaredValue }}</p>
+              <p><span class="font-semibold text-gray-400">Total Declared Value:</span>
+                ${{ allocationResult.totalDeclaredValue }}</p>
             </div>
 
             <!-- Capacity Progress Bar -->
@@ -771,26 +737,19 @@ headerActions.value = h(UButton, {
                 <span class="text-gray-400">Vehicle Capacity Utilization</span>
                 <span class="font-medium text-white">{{ allocationResult.displayBar }}</span>
               </div>
-              <UProgress 
-                :model-value="allocationResult.metrics?.utilizationPercentage || 0" 
-                :max="100" 
-                size="md"
-                :color="allocationResult.status === 'FULL' ? 'error' : 'primary'" 
-              />
+              <UProgress :model-value="allocationResult.metrics?.utilizationPercentage || 0" :max="100" size="md"
+                :color="allocationResult.status === 'FULL' ? 'error' : 'primary'" />
             </div>
 
             <!-- SECTION 3: ALLOCATED PARCELS TABLE -->
             <div v-if="allocationResult.parcels && allocationResult.parcels.length > 0">
               <h4 class="text-xs font-semibold text-gray-400 mb-2">Allocated Parcels</h4>
               <div class="max-h-48 overflow-y-auto rounded-lg border border-gray-800">
-                <UTable 
-                  :data="allocationResult.parcels" 
-                  :columns="[
-                    { accessorKey: 'trackingNumber', header: 'Tracking No.' },
-                    { accessorKey: 'weightGrams', header: 'Weight (g)' },
-                    { accessorKey: 'status', header: 'Status' }
-                  ]" 
-                />
+                <UTable :data="allocationResult.parcels" :columns="[
+                  { accessorKey: 'trackingNumber', header: 'Tracking No.' },
+                  { accessorKey: 'weightGrams', header: 'Weight (g)' },
+                  { accessorKey: 'status', header: 'Status' }
+                ]" />
               </div>
             </div>
           </div>
@@ -798,14 +757,8 @@ headerActions.value = h(UButton, {
           <!-- FOOTER ACTIONS -->
           <div class="flex justify-end gap-3 border-t border-gray-800 pt-4">
             <UButton label="Cancel" color="neutral" variant="subtle" @click="isAllocateModalOpen = false" />
-            <UButton 
-              v-if="allocationResult && allocationResult.parcels.length > 0" 
-              label="Confirm & Create Manifest" 
-              color="success" 
-              icon="i-lucide-arrow-right"
-              :loading="saving" 
-              @click="proceedToConfirmModal" 
-            />
+            <UButton v-if="allocationResult && allocationResult.parcels.length > 0" label="Confirm & Create Manifest"
+              color="success" icon="i-lucide-arrow-right" :loading="saving" @click="proceedToConfirmModal" />
           </div>
         </div>
       </template>
@@ -817,24 +770,29 @@ headerActions.value = h(UButton, {
         <div class="p-6 space-y-6">
           <div class="flex justify-between items-center border-b border-gray-800 pb-4">
             <h3 class="text-lg font-semibold">Finalize Manifest Creation</h3>
-            <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" @click="isConfirmCreateModalOpen = false" />
+            <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm"
+              @click="isConfirmCreateModalOpen = false" />
           </div>
 
           <div class="space-y-4 text-xs">
             <div class="p-3 bg-gray-900 rounded-lg border border-gray-800 space-y-2">
-              <p><span class="text-gray-400">Sector ID:</span> <span class="font-mono text-white">{{ finalManifestForm.sectorId }}</span></p>
-              <p><span class="text-gray-400">Vehicle ID:</span> <span class="font-mono text-white">{{ finalManifestForm.vehicleId }}</span></p>
-              <p><span class="text-gray-400">Assigned Parcels Count:</span> <span class="font-mono text-primary font-bold">{{ finalManifestForm.parcelIds.length }}</span></p>
+              <p><span class="text-gray-400">Sector ID:</span> <span
+                  class="font-mono text-white">{{ finalManifestForm.sectorId }}</span></p>
+              <p><span class="text-gray-400">Vehicle ID:</span> <span
+                  class="font-mono text-white">{{ finalManifestForm.vehicleId }}</span></p>
+              <p><span class="text-gray-400">Assigned Parcels Count:</span> <span
+                  class="font-mono text-primary font-bold">{{ finalManifestForm.parcelIds.length }}</span></p>
             </div>
 
             <div>
               <label class="block text-xs font-medium text-gray-400 mb-1">Scheduled Date & Time *</label>
               <UPopover>
-                <UButton icon="i-lucide-calendar" color="neutral" variant="subtle" class="w-full justify-between text-white bg-gray-900 border border-gray-800">
+                <UButton icon="i-lucide-calendar" color="neutral" variant="subtle"
+                  class="w-full justify-between text-white bg-gray-900 border border-gray-800">
                   {{ finalManifestForm.scheduledTime ? new Date(finalManifestForm.scheduledTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Select date & time' }}
                   <UIcon name="i-lucide-chevron-down" class="w-4 h-4 text-gray-400" />
                 </UButton>
-                
+
                 <template #content>
                   <UCard class="bg-gray-900 border border-gray-800 shadow-2xl p-3 space-y-3">
                     <UCalendar v-model="calendarValue as any" class="p-1" />
@@ -849,19 +807,15 @@ headerActions.value = h(UButton, {
 
             <div>
               <label class="block text-xs font-medium text-gray-400 mb-1">Assigned Courier *</label>
-              <USelect
-                v-model="finalManifestForm.courierId"
+              <USelect v-model="finalManifestForm.courierId"
                 :items="availableCouriers.map((c: any) => ({ label: `${c.firstName} ${c.lastName}`, value: c.courier.id }))"
-                value-attribute="value"
-                placeholder="Choose Courier..."
-                clearable
-                class="w-full"
-              />
+                value-attribute="value" placeholder="Choose Courier..." clearable class="w-full" />
             </div>
           </div>
 
           <div class="flex justify-end gap-3 border-t border-gray-800 pt-4">
-            <UButton label="Back" color="neutral" variant="subtle" @click="isConfirmCreateModalOpen = false; isAllocateModalOpen = true;" />
+            <UButton label="Back" color="neutral" variant="subtle"
+              @click="isConfirmCreateModalOpen = false; isAllocateModalOpen = true;" />
             <UButton label="Store & Generate Manifest" color="primary" :loading="saving" @click="handleStoreManifest" />
           </div>
         </div>
@@ -942,18 +896,21 @@ headerActions.value = h(UButton, {
                 <p class="text-sm text-white">{{ viewingManifest.totalParcels }}</p>
               </div>
               <div>
-                <label class="block text-[10px] uppercase tracking-wider font-bold text-gray-500">Total Weight (g)</label>
+                <label class="block text-[10px] uppercase tracking-wider font-bold text-gray-500">Total Weight
+                  (g)</label>
                 <p class="text-sm text-white">{{ viewingManifest.totalWeightGrams }}g</p>
               </div>
             </div>
 
             <div class="grid grid-cols-2 gap-4">
               <div>
-                <label class="block text-[10px] uppercase tracking-wider font-bold text-gray-500">Total Volume (CBM)</label>
+                <label class="block text-[10px] uppercase tracking-wider font-bold text-gray-500">Total Volume
+                  (CBM)</label>
                 <p class="text-sm text-white">{{ viewingManifest.totalVolumeCbm }}</p>
               </div>
               <div>
-                <label class="block text-[10px] uppercase tracking-wider font-bold text-gray-500">Total Declared Value</label>
+                <label class="block text-[10px] uppercase tracking-wider font-bold text-gray-500">Total Declared
+                  Value</label>
                 <p class="text-sm text-white">${{ viewingManifest.totalDeclaredValue }}</p>
               </div>
             </div>
@@ -987,8 +944,9 @@ headerActions.value = h(UButton, {
             </div>
             <div>
               <h3 class="text-lg font-semibold">Delete Manifest</h3>
-              <p class="text-sm text-gray-400">Are you sure you want to delete manifest <span class="text-white font-medium">{{
-                deletingManifest?.code }}</span>? This action cannot be undone.</p>
+              <p class="text-sm text-gray-400">Are you sure you want to delete manifest <span
+                  class="text-white font-medium">{{
+                    deletingManifest?.code }}</span>? This action cannot be undone.</p>
             </div>
           </div>
 

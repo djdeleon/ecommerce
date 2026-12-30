@@ -1,141 +1,109 @@
+export type FleetTransportPurpose = 'Manifest' | 'Linehaul' | 'Delivery'
+
+export interface FleetTransport {
+  id: number
+  courierId?: number | null
+  vehicleId: number
+  networkLegId?: number | null
+  scheduledFor?: FleetTransportPurpose
+  scheduledTime: string
+  status?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface CreateFleetTransportPayload {
+  courierId?: number | null
+  vehicleId: number
+  networkLegId?: number | null
+  scheduledFor?: FleetTransportPurpose
+  scheduledTime: string
+  containerBarcodeIds?: number[]
+}
+
+export interface UpdateFleetTransportPayload {
+  courierId?: number | null
+  vehicleId?: number
+  networkLegId?: number | null
+  scheduledTime?: string
+  scheduledFor?: FleetTransportPurpose
+}
+
+export interface StoreTelemetryPayload {
+  longitude: number
+  latitude: number
+  speed?: number
+  heading?: number
+}
+
 export const useFleetTransportService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const module = 'fleet-transports'
-  const apiBaseUrl = `${apiBase}/${module}`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/fleet-transports'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getFleetTransports = () =>
+    $logisticsApi<ApiResponse<FleetTransport[]>>(endpoint)
 
-  const getFleetTransports = async () => {
-    return await $fetch(apiBaseUrl, {
-      method: 'GET',
-      headers: getHeaders()
+  const getFleetTransportCreateOptions = (facilityId?: number) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/create`, {
+      params: facilityId ? { facilityId } : undefined,
     })
-  }
 
-  const getFleetTransportCreateOptions = async (facilityId?: number) => {
-    return await $fetch(`${apiBaseUrl}/create`, {
-      method: 'GET',
-      headers: getHeaders(),
-      params: facilityId ? { facilityId } : undefined
-    })
-  }
+  const getCourierTasks = () =>
+    $logisticsApi<ApiResponse<any[]>>(`${endpoint}/tasks`)
 
-  const getCourierTasks = async () => {
-    return await $fetch(`${apiBaseUrl}/tasks`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getFacilitySchedules = () =>
+    $logisticsApi<ApiResponse<any[]>>(`${endpoint}/schedules`)
 
-  const getFacilitySchedules = async () => {
-    return await $fetch(`${apiBaseUrl}/schedules`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const createFleetTransport = async (payload: {
-    courierId?: number | null
-    vehicleId: number
-    networkLegId?: number | null
-    scheduledFor?: 'Manifest' | 'Linehaul' | 'Delivery'
-    scheduledTime: string
-    masterBagIds?: number[]
-  }) => {
-    return await $fetch(apiBaseUrl, {
+  const createFleetTransport = (payload: CreateFleetTransportPayload) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(endpoint, {
       method: 'POST',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
-  const getFleetTransportById = async (id: number) => {
-    return await $fetch(`${apiBaseUrl}/${id}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getFleetTransportById = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}`)
 
-  // PUT /api/v1/fleet-transports/:id
-  const updateFleetTransport = async (
-    id: number,
-    payload: {
-      courierId?: number | null
-      vehicleId?: number
-      networkLegId?: number | null
-      scheduledTime?: string
-      scheduledFor?: 'Manifest' | 'Linehaul' | 'Delivery'
-    }
-  ) => {
-    return await $fetch(`${apiBaseUrl}/${id}`, {
+  const updateFleetTransport = (id: number, payload: UpdateFleetTransportPayload) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}`, {
       method: 'PUT',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
-  const deleteFleetTransport = async (id: number) => {
-    return await $fetch(`${apiBaseUrl}/${id}`, {
+  const deleteFleetTransport = (id: number) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
-  const departFleetTransport = async (id: number) => {
-    return await $fetch(`${apiBaseUrl}/${id}/depart`, {
+  const departFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/depart`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const dispatchFleetTransport = async (id: number) => {
-    return await $fetch(`${apiBaseUrl}/${id}/dispatch`, {
+  const dispatchFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/dispatch`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const arriveFleetTransport = async (id: number) => {
-    return await $fetch(`${apiBaseUrl}/${id}/arrive`, {
+  const arriveFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/arrive`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const returnFleetTransport = async (id: number) => {
-    return await $fetch(`${apiBaseUrl}/${id}/return`, {
+  const returnFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/return`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const offloadFleetTransport = async (id: number) => {
-    return await $fetch(`${apiBaseUrl}/${id}/offload`, {
+  const offloadFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/offload`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const storeTelemetry = async (
-    id: number,
-    payload: {
-      longitude: number
-      latitude: number
-      speed?: number
-      heading?: number
-    }
-  ) => {
-    return await $fetch(`${apiBaseUrl}/${id}/telemetry`, {
+  const storeTelemetry = (id: number, payload: StoreTelemetryPayload) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/${id}/telemetry`, {
       method: 'POST',
-      headers: getHeaders(),
-      body: payload
+      body: payload,
     })
-  }
 
   return {
     getFleetTransports,
@@ -151,6 +119,6 @@ export const useFleetTransportService = () => {
     arriveFleetTransport,
     returnFleetTransport,
     offloadFleetTransport,
-    storeTelemetry
+    storeTelemetry,
   }
 }
