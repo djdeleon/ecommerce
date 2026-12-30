@@ -2,7 +2,7 @@
 import * as maplibregl from 'maplibre-gl'
 
 const { user, userToken, loadUser } = useAuthService()
-const { getFleetTransports, getCourierTasks, departSchedule, storeTelemetry } = useFleetTransportService()
+const { getFleetTransports, getCourierTasks, departSchedule, storeTelemetry, dispatchFleetTransport, returnFleetTransport } = useFleetTransportService()
 const { markAsPickedUp, markAsDelivered } = useParcelService()
 const { dispatchManifest, completeManifest, arriveManifest } = useManifestService()
 const { dispatchDelivery, completedDelivery, arrivedDelivery } = useDeliveryService()
@@ -20,12 +20,44 @@ const simulatingId = ref<number | null>(null)
 const simulatingLineHaulId = ref<number | null>(null)
 
 const isModalOpen = ref(false)
+const isRouteModalOpen = ref(false)
+const viewingRouteScheduleId = ref<number | null>(null)
+  const viewingRouteSchedule = computed(() => {
+    if (!viewingRouteScheduleId.value) return null
+    return schedules.value.find((s: any) => s.id === viewingRouteScheduleId.value)
+  })
+let routeMapInstance: maplibregl.Map | null = null
+
 const activeScheduleId = ref<number | null>(null)
 const activeParcel = ref<any | null>(null)
 const activeStoreName = ref('')
 const activeSegmentIndex = ref(0)
 const activeProgress = ref(0)
 const activeCoords = ref<[number, number][]>([])
+
+const schedules = ref<any[]>([])
+const pending = ref(false)
+const error = ref<any>(null)
+
+async function fetchTasks() {
+  if (!userToken.value) return
+  
+  pending.value = true
+  error.value = null
+  try {
+    const res: any = await getCourierTasks()
+    schedules.value = res.data || res || []
+  } catch (e: any) {
+    error.value = e
+    console.error('Failed to load tasks:', e)
+  } finally {
+    pending.value = false
+  }
+}
+
+async function refresh() {
+  await fetchTasks()
+}
 
 onMounted(async () => {
   loadUser()
@@ -35,10 +67,10 @@ onMounted(async () => {
     return
   }
 
+  await fetchTasks()
+
   await nextTick()
 
-  console.log({ activeRoutes: activeRoutes.value })
-  console.log(schedules)
   schedules.value.forEach((schedule: any) => {
     if (schedule.manifestStatus === 'Accumulating' && schedule.route) {
       initMap(schedule, schedule.route)
@@ -67,78 +99,116 @@ function deg2rad(deg: number) {
   return deg * (Math.PI / 180)
 }
 
-const { data: response, pending, error, refresh } = await useAsyncData('courier-dashboard-tasks', async () => {
-  const res = await getCourierTasks()
-  return res
-}, {
-  watch: [userToken]
-})
-
-const schedules = computed(() => (response.value as any)?.data || response.value || [])
-console.log({ schedules: schedules.value })
-
-async function handleStartDeparture(scheduleId: number) {
-  departingId.value = scheduleId
+async function handleDispatchAndAllocate(schedule: any) {
   try {
-    const res: any = await departSchedule(scheduleId)
-
-    const currentSchedule = schedules.value.find((s: any) => s.id === scheduleId)
-    console.log({ currentSchedule })
-
-    const manifestCode = currentSchedule?.manifestCodes || currentSchedule?.manifestCode
-    if (manifestCode) {
-      await dispatchManifest(manifestCode)
-    }
-
-    const deliveryCode = currentSchedule?.deliveryCode || currentSchedule?.deliveryCodes
-    if (deliveryCode) {
-      await dispatchDelivery(deliveryCode)
-    }
-
-    if (currentSchedule?.scheduledFor === 'LineHaul' && currentSchedule?.masterBags) {
-      for (const bag of currentSchedule.masterBags) {
-        await dispatchMasterBag(bag.code).catch(() => { })
-      }
-    }
-
+    const res: any = await dispatchFleetTransport(schedule.id)
     toast.add({
-      title: 'Departure Confirmed',
-      description: res.message || 'Route calculated and transit loaded successfully!',
+      title: 'Dispatched Successfully',
+      description: res.message || 'Fleet transport mission dispatched and locked.',
       color: 'success',
       icon: 'i-lucide-check-circle'
     })
-
-    if (res.data?.route) {
-      activeRoutes.value[scheduleId] = res.data.route
-    }
-
-    if (currentSchedule?.scheduledFor === 'Delivery') {
-      activeStatuses.value[scheduleId] = 'Loading'
-    } else {
-      activeStatuses.value[scheduleId] = 'Accumulating'
-    }
-
+    
     await refresh()
-    await nextTick()
-    setTimeout(() => {
-      const targetSchedule = schedules.value.find((s: any) => s.id === scheduleId)
-      const routeGeo = res.data?.route || activeRoutes.value[scheduleId] || targetSchedule?.route
-      if (targetSchedule && routeGeo) {
-        initMap(targetSchedule, routeGeo)
-      }
-    }, 200)
-  } catch (e: any) {
-    delete activeStatuses.value[scheduleId]
 
+    // Automatically open the View Route map modal right after dispatch
+    const updatedSchedule = schedules.value.find((s: any) => s.id === schedule.id) || schedule
+    openRouteModal(updatedSchedule)
+  } catch (err: any) {
     toast.add({
-      title: 'Departure Failed',
-      description: e?.data?.message || 'Could not initiate departure. Please try again.',
+      title: 'Dispatch Failed',
+      description: err?.data?.message || err.message || 'Could not dispatch transport.',
       color: 'error',
       icon: 'i-lucide-x-circle'
     })
-  } finally {
-    departingId.value = null
   }
+}
+
+async function openRouteModal(schedule: any) {
+  viewingRouteScheduleId.value = schedule.id
+  isRouteModalOpen.value = true
+
+  await nextTick()
+  initRouteMap(schedule)
+}
+
+function initRouteMap(schedule: any, routeGeoJson: any = null, containerId = 'route-modal-map-container') {
+  if (!document.getElementById(containerId)) return
+
+  if (routeMapInstance) {
+    routeMapInstance.remove()
+    routeMapInstance = null
+  }
+
+  const geoJson = routeGeoJson || schedule.route
+  const centerCoords = geoJson?.coordinates?.[0] || [121.08, 14.60]
+
+  const map = new (maplibregl.Map as any)({
+    container: containerId,
+    style: 'https://tiles.openfreemap.org/styles/bright',
+    center: centerCoords,
+    zoom: 13
+  })
+
+  routeMapInstance = map
+
+  map.on('load', () => {
+    if (geoJson && geoJson.coordinates) {
+      map.addSource('modal-route-source', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          properties: {},
+          geometry: geoJson
+        }
+      })
+
+      map.addLayer({
+        id: 'modal-route-line',
+        type: 'line',
+        source: 'modal-route-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#10b981', 'line-width': 5 }
+      })
+
+      const bounds = new maplibregl.LngLatBounds()
+      geoJson.coordinates.forEach((coord: [number, number]) => bounds.extend(coord))
+      map.fitBounds(bounds, { padding: 50 })
+
+      // 1. Plot Facility / Vehicle Starting Marker at coordinate [0]
+      const startEl = document.createElement('div')
+      startEl.className = 'w-8 h-8 bg-indigo-600 rounded-full border-2 border-white shadow-2xl flex items-center justify-center text-white'
+      startEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 17h4V5H10v12z"/><path d="M4 17h2v-3H4v3z"/><path d="M18 17h2v-3h-2v3z"/></svg>`
+
+      const vehicleMarker = new maplibregl.Marker({ element: startEl })
+        .setLngLat(geoJson.coordinates[0])
+        .setPopup(new maplibregl.Popup().setHTML('<div class="p-1 text-gray-900 font-bold text-xs">Vehicle at Facility Hub</div>'))
+        .addTo(map)
+
+      markers.value[schedule.id] = vehicleMarker
+
+      // 2. Plot Pickup Stops (P1, P2...)
+      const parcelsList = schedule.manifest?.parcels || schedule.parcels || []
+      if (parcelsList.length > 0) {
+        parcelsList.forEach((parcel: any, index: number) => {
+          const originLoc = parcel.store?.location || parcel.customer?.location
+          const coords = originLoc?.coordinates
+          const titleName = parcel.store?.name || 'Sender Warehouse'
+
+          if (coords && Array.isArray(coords) && coords.length >= 2) {
+            const el = document.createElement('div')
+            el.className = 'w-7 h-7 bg-amber-500 rounded-full border-2 border-white shadow-lg flex items-center justify-center text-white text-xs font-bold'
+            el.innerHTML = `<span>S${index + 1}</span>`
+
+            new maplibregl.Marker({ element: el })
+              .setLngLat(coords)
+              .setPopup(new maplibregl.Popup().setHTML(`<div class="p-1 text-gray-900 font-bold text-xs">Pickup S${index + 1}: ${titleName}</div>`))
+              .addTo(map)
+          }
+        })
+      }
+    }
+  })
 }
 
 const formatDateTime = (dateStr: string) => {
@@ -241,64 +311,70 @@ function interpolatePosition(p1: [number, number], p2: [number, number], t: numb
 
 async function simulateManifestation(schedule: any) {
   const scheduleId = schedule.id
-  activeScheduleType.value = schedule.scheduledFor || 'Accumulation'
-  const map = maps.value[scheduleId]
+  if (schedule.manifest?.status === 'Completed' || schedule.returnedAt || schedule.offloadedAt) {
+    toast.add({ title: 'Already Completed', description: 'This mission has already been completed and returned.', color: 'info' })
+    return
+  }
+
+  const map = routeMapInstance || maps.value[scheduleId]
   const marker = markers.value[scheduleId]
-  const routeGeoJson = activeRoutes.value[scheduleId] || schedule.route
+  const routeGeoJson = schedule.route || activeRoutes.value[scheduleId]
 
   if (!map || !marker || !routeGeoJson?.coordinates) {
     toast.add({ title: 'Simulation Error', description: 'Route not loaded on map.', color: 'error' })
     return
   }
 
+  // Clear any existing interval before starting a new one
+  if (simulationInterval) {
+    clearInterval(simulationInterval)
+    simulationInterval = null
+  }
+
   simulatingId.value = scheduleId
-
-  toast.add({ title: 'Simulation Started', description: 'Vehicle gliding smoothly along OSRM route...', color: 'info' })
-
+  toast.add({ title: 'Simulation Started 🚚', description: 'Vehicle gliding along pickup route...', color: 'info' })
 
   const coords = routeGeoJson.coordinates
-  console.log({ routeGeoJson, coords })
-  let segmentIndex = activeScheduleId.value === scheduleId ? activeSegmentIndex.value : 0
-  let progress = activeScheduleId.value === scheduleId ? activeProgress.value : 0
-  const speedFactor = 2 // Adjust for smoother or faster movement
+  let segmentIndex = activeSegmentIndex.value || 0
+  let progress = activeProgress.value || 0
+  const speedFactor = 1.5
   let frameCount = 0
 
-  const unpickedParcels = (schedule.parcels || []).filter((p: any) => p.status !== 'PickedUp')
+  const parcelsList = schedule.manifest?.parcels || schedule.parcels || []
+  const unpickedParcels = parcelsList.filter((p: any) => p.status !== 'PickedUp')
 
-  const interval = setInterval(async () => {
+  simulationInterval = setInterval(async () => {
     if (segmentIndex < coords.length - 1) {
       const p1 = coords[segmentIndex]
       const p2 = coords[segmentIndex + 1]
 
-      // Interpolate position between p1 and p2 based on progress (0 to 1)
       const currentPos = interpolatePosition(p1, p2, progress)
 
       marker.setLngLat(currentPos)
       map.panTo(currentPos)
 
-      // Only check proximity after vehicle has moved past the initial start points (segmentIndex > 2)
-      if (segmentIndex > 2) {
-        // Check proximity to any unpicked store warehouses (~40 meters threshold)
+      if (unpickedParcels.length > 0) {
         for (const parcel of unpickedParcels) {
-          if (parcel.store?.location?.coordinates) {
-            const storeCoord = parcel.store.location.coordinates // [lng, lat]
+          const originLoc = parcel.store?.location || parcel.customer?.location
+          const storeCoord = originLoc?.coordinates
+
+          if (storeCoord) {
             const distance = getDistanceFromLatLonInMeters(currentPos, storeCoord)
 
-            if (distance < 50) { // Within 50 meters of seller warehouse!
-              clearInterval(interval)
+            if (distance < 60) {
+              clearInterval(simulationInterval)
+              simulationInterval = null
 
-              // Set modal state using clean refs
               activeScheduleId.value = scheduleId
               activeParcel.value = parcel
-              activeStoreName.value = parcel.store.name || 'Seller Warehouse'
+              activeStoreName.value = parcel.store?.name || 'Sender Warehouse'
               activeSegmentIndex.value = segmentIndex
               activeProgress.value = progress
-              activeCoords.value = coords
               isModalOpen.value = true
 
               toast.add({
                 title: 'Arrived at Warehouse! 📦',
-                description: `Vehicle arrived at ${parcel.store.name}. Awaiting parcel scan confirmation.`,
+                description: `Vehicle arrived at ${activeStoreName.value}. Confirm parcel pickup.`,
                 color: 'warning',
                 icon: 'i-lucide-map-pin'
               })
@@ -310,12 +386,7 @@ async function simulateManifestation(schedule: any) {
 
       frameCount++
       if (frameCount % 10 === 0) {
-        try {
-          const response = await storeTelemetry(scheduleId, currentPos[0], currentPos[1])
-          console.log({ response })
-        } catch (err) {
-          console.warn('Telemetry ping failed:', err)
-        }
+        await storeTelemetry(scheduleId, { longitude: currentPos[0], latitude: currentPos[1] }).catch(() => {})
       }
 
       progress += speedFactor
@@ -323,51 +394,49 @@ async function simulateManifestation(schedule: any) {
         progress = 0
         segmentIndex++
       }
-
-      console.log({ segmentIndex, progress })
     } else {
-      clearInterval(interval)
+      clearInterval(simulationInterval)
+      simulationInterval = null
       simulatingId.value = null
 
       try {
-        const manifestCode = schedule.manifestCodes || schedule.manifestCode
-        if (manifestCode) {
-          // Mark manifest as Arrived when vehicle gets back to the facility
-          await arriveManifest(manifestCode)
-        }
+        await returnFleetTransport(schedule.id)
 
-        activeStatuses.value[scheduleId] = 'Arrived'
-        schedule.manifestStatus = 'Arrived'
+        isRouteModalOpen.value = false
 
         toast.add({
-          title: 'First-Mile Mission Completed! 🎉',
-          description: 'Vehicle returned to hub. Manifest Completed & parcels marked ArrivedAtOriginHub!',
+          title: 'Mission Completed! 🎉',
+          description: 'Vehicle returned to hub. Fleet transport marked as returned & parcels updated!',
           color: 'success',
           icon: 'i-lucide-check-circle'
         })
-
         await refresh()
-      } catch (err) {
-        toast.add({ title: 'Completion Failed', description: 'Could not finalize manifest completion.', color: 'error' })
+      } catch (err: any) {
+        toast.add({ title: 'Completion Failed', description: err?.data?.message || 'Could not finalize transport return.', color: 'error' })
       }
-
-      toast.add({
-        title: 'Pickup Completed! 🎉',
-        description: 'Vehicle successfully arrived at destination.',
-        color: 'success',
-        icon: 'i-lucide-check-circle'
-      })
     }
-  }, 30) // 30ms for buttery-smooth 60fps-like animation // I think I have to adjust this as well when the speedFactor is adjusted
+  }, 40)
 }
+
+let simulationInterval: any = null
 
 async function confirmParcelPickup() {
   const parcel = activeParcel.value
   const scheduleId = activeScheduleId.value
   if (!parcel || !scheduleId) return
 
+  // 1. Clear any active interval loop
+  if (simulationInterval) {
+    clearInterval(simulationInterval)
+    simulationInterval = null
+  }
+
+  // 2. Close the modal instantly
+  isModalOpen.value = false
+
   try {
-    await markAsPickedUp(parcel.trackingNumber)
+    const res: any = await markAsPickedUp(parcel.trackingNumber)
+    const updatedParcel = res.data || res
 
     toast.add({
       title: 'Parcel Picked Up! ✅',
@@ -376,34 +445,28 @@ async function confirmParcelPickup() {
       icon: 'i-lucide-check-check'
     })
 
+    // Check if the backend automatically completed the manifest upon picking up the last parcel
+    if (updatedParcel?.manifest?.status === 'Completed') {
+      toast.add({
+        title: 'Manifest Completed! 🏁',
+        description: `Manifest ${updatedParcel.manifest.code} is fully completed. All parcels collected!`,
+        color: 'success',
+        icon: 'i-lucide-flag'
+      })
+    }
+
     const schedule = schedules.value.find((s: any) => s.id === scheduleId)
-    if (schedule && schedule.parcels) {
-      const found = schedule.parcels.find((p: any) => p.id === parcel.id)
-      if (found) {
-        found.status = 'PickedUp'
-      }
+    const parcelsList = schedule?.manifest?.parcels || schedule?.parcels || []
+    const found = parcelsList.find((p: any) => p.id === parcel.id)
+    if (found) {
+      found.status = 'PickedUp'
     }
 
-    isModalOpen.value = false
+    // 3. Move segment index forward so vehicle departs the store stop
+    activeSegmentIndex.value = (activeSegmentIndex.value || 0) + 3
+    activeProgress.value = 0
 
-    const remainingUnpicked = (schedule?.parcels || []).filter((p: any) => p.status !== 'PickedUp')
-    if (remainingUnpicked.length === 0) {
-      try {
-        const manifestCode = schedule.manifestCodes || schedule.manifestCode
-        if (manifestCode) {
-          await completeManifest(manifestCode)
-          toast.add({
-            title: 'Manifest Completed! 🏁',
-            description: 'All parcels collected. Manifest marked as Completed!',
-            color: 'success',
-            icon: 'i-lucide-flag'
-          })
-        }
-      } catch (err: any) {
-        console.warn('Manifest completion trigger failed:', err)
-      }
-    }
-
+    // 4. Resume simulation so the vehicle finishes its route glide back to the facility
     if (schedule) {
       simulateManifestation(schedule)
     }
@@ -665,6 +728,42 @@ async function confirmParcelDelivery() {
 
 <template>
   <div class="p-6 sm:p-10 max-w-5xl mx-auto space-y-8">
+    <!-- View Route Modal -->
+    <UModal v-model:open="isRouteModalOpen">
+      <template #content>
+        <UCard class="p-6 space-y-4 bg-gray-900 border border-gray-700 w-[600px] max-w-full">
+          <div class="flex justify-between items-center border-b border-gray-800 pb-3">
+            <div>
+              <h3 class="text-lg font-bold text-white">Route Map Preview</h3>
+              <p class="text-xs text-gray-400">Mission: {{ viewingRouteSchedule?.scheduledFor }} (#{{ viewingRouteSchedule?.id }})</p>
+            </div>
+            <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="sm" @click="isRouteModalOpen = false" />
+          </div>
+
+          <div class="h-[400px] w-full rounded-xl overflow-hidden border border-gray-800">
+            <div id="route-modal-map-container" class="w-full h-full" />
+          </div>
+
+          <div 
+            v-if="!(viewingRouteSchedule?.manifest?.status === 'Completed' || viewingRouteSchedule?.returnedAt || viewingRouteSchedule?.offloadedAt)"
+            class="pt-2 border-t border-gray-800 space-y-2"
+          >
+            <UButton 
+              :label="viewingRouteSchedule?.dispatchedAt ? 'Simulate Manifestation' : 'Dispatch Required Before Simulation'" 
+              :color="viewingRouteSchedule?.dispatchedAt ? 'secondary' : 'neutral'" 
+              variant="subtle" 
+              icon="i-lucide-play-circle" 
+              block
+              size="lg"
+              :disabled="!viewingRouteSchedule?.dispatchedAt"
+              :loading="simulatingId === viewingRouteSchedule?.id"
+              @click="simulateManifestation(viewingRouteSchedule)" 
+            />
+          </div>
+        </UCard>
+      </template>
+    </UModal>
+
     <!-- Arrival Modal Confirmation -->
     <!-- <UModal v-model:open="isModalOpen">
       <template #content>
@@ -760,17 +859,21 @@ async function confirmParcelDelivery() {
                 {{ schedule.scheduledFor || schedule.type }}
               </UBadge>
 
-              <!-- Dynamic Status Badge: Manifest Status for First-Mile, Master Bag Status for Line-Haul -->
+              <!-- Dynamic Status Badge based on FleetTransport lifecycle timestamps -->
               <UBadge
-                :color="(activeStatuses[schedule.id] || schedule.manifestStatus || schedule.deliveryStatus) === 'Accumulating' || (activeStatuses[schedule.id] || schedule.manifestStatus || schedule.deliveryStatus) === 'Loading' ? 'warning' : 'info'"
-                variant="outline">
+                :color="
+                  schedule.offloadedAt || schedule.manifest?.status === 'Completed' ? 'success' :
+                  schedule.returnedAt ? 'info' :
+                  schedule.arrivedAt ? 'info' :
+                  schedule.dispatchedAt ? 'primary' : 'warning'
+                "
+                variant="outline"
+              >
                 {{
-                  schedule.scheduledFor === 'LineHaul'
-                    ? (activeStatuses[schedule.id] === 'Arrived' ? 'Delivered' : (schedule.masterBags?.[0]?.status ||
-                      'Scheduled'))
-                    : schedule.scheduledFor === 'Delivery'
-                      ? (activeStatuses[schedule.id] || schedule.deliveryStatus || 'Scheduled')
-                      : (activeStatuses[schedule.id] || schedule.manifestStatus || 'Scheduled')
+                  schedule.offloadedAt || schedule.manifest?.status === 'Completed' ? 'Completed' :
+                  schedule.returnedAt ? 'Returned' :
+                  schedule.arrivedAt ? 'Arrived' :
+                  schedule.dispatchedAt ? 'In Transit' : 'Scheduled'
                 }}
               </UBadge>
             </div>
@@ -807,14 +910,7 @@ async function confirmParcelDelivery() {
               </div>
             </div>
 
-            <!-- Map container for First-Mile Accumulation OR Line-Haul Transit -->
-            <div
-              v-if="['Accumulating', 'Loading'].includes(activeStatuses[schedule.id] || schedule.manifestStatus || schedule.deliveryStatus) && (activeRoutes[schedule.id] || schedule.route)"
-              class="rounded-xl overflow-hidden border border-gray-700 h-[600px] relative mt-4">
-              <div :id="`map-${schedule.id}`" class="w-full h-full" />
-            </div>
-
-            <!-- First-Mile Simulation Button -->
+            <!-- Manifest Simulation Button -->
             <UButton
               v-if="((activeStatuses[schedule.id] || schedule.manifestStatus) === 'Accumulating') && schedule.scheduledFor === 'Accumulation'"
               block color="secondary" variant="subtle" icon="i-lucide-play-circle"
@@ -838,15 +934,14 @@ async function confirmParcelDelivery() {
               Simulate Line-Haul Transit (Facility A → B)
             </UButton>
 
-            <!-- First-Mile Success Banner -->
+            <!-- Manifest Success Banner -->
             <div
-              v-if="schedule.scheduledFor !== 'LineHaul' && (activeStatuses[schedule.id] || schedule.manifestStatus) === 'Arrived'"
+              v-if="schedule.scheduledFor !== 'LineHaul' && (schedule.manifest?.status === 'Completed' || schedule.returnedAt || schedule.offloadedAt || (activeStatuses[schedule.id] || schedule.manifestStatus) === 'Arrived')"
               class="bg-emerald-950/40 border border-emerald-500/30 p-4 rounded-xl flex items-center gap-3 text-emerald-400 mt-4">
               <UIcon name="i-lucide-check-circle-2" class="w-6 h-6 shrink-0" />
               <div>
                 <p class="font-bold">Accumulation Completed Successfully!</p>
-                <p class="text-xs text-emerald-300/80">Vehicle arrived back at the hub. All parcels processed and marked
-                  as ArrivedAtOriginHub.</p>
+                <p class="text-xs text-emerald-300/80">Vehicle arrived back at the hub. All parcels processed and marked as ArrivedAtOriginHub.</p>
               </div>
             </div>
 
@@ -876,6 +971,31 @@ async function confirmParcelDelivery() {
                 }}
               </UButton>
             </div>
+          </div>
+
+          <!-- STACKED ACTION BUTTONS -->
+          <div class="pt-4 border-t border-gray-800 space-y-2">
+            <!-- 1st Button: Dispatch and Allocate (Shown only if not dispatched yet) -->
+            <UButton
+              v-if="!schedule.dispatchedAt"
+              block
+              color="primary"
+              icon="i-lucide-check-circle-2"
+              @click="handleDispatchAndAllocate(schedule)"
+            >
+              Dispatch and Allocate
+            </UButton>
+
+            <!-- 2nd Button: View Route -->
+            <UButton
+              block
+              color="neutral"
+              variant="subtle"
+              icon="i-lucide-map"
+              @click="openRouteModal(schedule)"
+            >
+              View Route
+            </UButton>
           </div>
         </UCard>
       </template>

@@ -1,8 +1,8 @@
 import { Type, Static } from '@sinclair/typebox'
 
 export const StatusEnum = Type.Union([
-  Type.Literal('Accumulation'),
-  Type.Literal('LineHaul'),
+  Type.Literal('Manifest'),
+  Type.Literal('Linehaul'),
   Type.Literal('Delivery')
 ])
 

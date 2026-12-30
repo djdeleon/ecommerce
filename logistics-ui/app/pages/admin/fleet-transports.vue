@@ -4,11 +4,15 @@ import { getPaginationRowModel } from '@tanstack/vue-table'
 
 const {
   getFleetTransports,
+  getFleetTransportCreateOptions,
   getFleetTransportById,
   createFleetTransport,
   updateFleetTransport,
   deleteFleetTransport,
-  getCreateData,
+  dispatchFleetTransport,
+  arriveFleetTransport,
+  returnFleetTransport,
+  offloadFleetTransport
 } = useFleetTransportService()
 
 const toast = useToast()
@@ -16,6 +20,7 @@ const toast = useToast()
 const transports = ref<any[]>([])
 const loading = ref(false)
 const saving = ref(false)
+const actionLoading = ref<number | null>(null)
 
 // Table state
 const table = ref()
@@ -59,8 +64,7 @@ const loadTransports = async () => {
 
 const loadFormOptions = async (facilityId?: number) => {
   try {
-    const query = facilityId ? `?facilityId=${facilityId}` : ''
-    const res: any = await getCreateData(query)
+    const res: any = await getFleetTransportCreateOptions(facilityId)
     formOptions.value = res.data
   } catch (err: any) {
     toast.add({ title: 'Loading Options Failed', description: err?.data?.message, color: 'error' })
@@ -135,13 +139,75 @@ const columns = [
     header: 'Status',
     cell: ({ row }: any) => {
       const run = row.original
-      if (run.arrivedAt) return h(UBadge, { color: 'success', variant: 'subtle' }, () => 'Arrived')
-      if (run.dispatchedAt) return h(UBadge, { color: 'primary', variant: 'subtle' }, () => 'In Transit')
+      if (run.scheduledFor === "Manifest" || run.scheduledFor === "Delivery") {
+        if (run.dispatchedAt && !run.returnedAt) return h(UBadge, { color: 'primary', variant: 'subtle' }, () => 'In Transit')
+        if (run.dispatchedAt && run.returnedAt && !run.offloadedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Returned')
+        if (run.dispatchedAt && run.returnedAt && run.offloadedAt) return h(UBadge, { color: 'success', variant: 'subtle' }, () => 'Completed')
+      }
+      else if (run.scheduledFor === "Linehaul") {
+        if (run.dispatchedAt) return h(UBadge, { color: 'primary', variant: 'subtle' }, () => 'In Transit')
+        if (run.dispatchedAt && run.arrivedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Arrived')
+        if (run.dispatchedAt && run.arrivedAt && run.offloadedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Offloaded')
+        if (run.dispatchedAt && run.arrivedAt && run.returnedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Returned')
+      }
       return h(UBadge, { color: 'warning', variant: 'subtle' }, () => 'Scheduled')
     }
   },
   { accessorKey: 'actions', header: 'Actions' }
 ]
+
+// Lifecycle Actions
+const handleDispatch = async (id: number) => {
+  actionLoading.value = id
+  try {
+    const res: any = await dispatchFleetTransport(id)
+    toast.add({ title: 'Dispatched', description: res.message || 'Transport dispatched successfully', color: 'success' })
+    await loadTransports()
+  } catch (err: any) {
+    toast.add({ title: 'Dispatch Failed', description: err?.data?.message || err.message, color: 'error' })
+  } finally {
+    actionLoading.value = null
+  }
+}
+
+const handleArrive = async (id: number) => {
+  actionLoading.value = id
+  try {
+    const res: any = await arriveFleetTransport(id)
+    toast.add({ title: 'Arrived', description: res.message || 'Transport marked as arrived', color: 'success' })
+    await loadTransports()
+  } catch (err: any) {
+    toast.add({ title: 'Arrival Failed', description: err?.data?.message || err.message, color: 'error' })
+  } finally {
+    actionLoading.value = null
+  }
+}
+
+const handleOffload = async (id: number) => {
+  actionLoading.value = id
+  try {
+    const res: any = await offloadFleetTransport(id)
+    toast.add({ title: 'Offloaded', description: res.message || 'Transport successfully completed & offloaded', color: 'success' })
+    await loadTransports()
+  } catch (err: any) {
+    toast.add({ title: 'Offload Failed', description: err?.data?.message || err.message, color: 'error' })
+  } finally {
+    actionLoading.value = null
+  }
+}
+
+const handleReturn = async (id: number) => {
+  actionLoading.value = id
+  try {
+    const res: any = await returnFleetTransport(id)
+    toast.add({ title: 'Returned', description: res.message || 'Transport marked as returned', color: 'success' })
+    await loadTransports()
+  } catch (err: any) {
+    toast.add({ title: 'Return Failed', description: err?.data?.message || err.message, color: 'error' })
+  } finally {
+    actionLoading.value = null
+  }
+}
 
 const openCreateModal = async () => {
   await loadFormOptions()
@@ -264,7 +330,40 @@ headerActions.value = h(UButton, {
         :columns="columns" :loading="loading" :pagination-options="{ getPaginationRowModel: getPaginationRowModel() }">
 
         <template #actions-cell="{ row }">
-          <div class="flex gap-2">
+          <div class="flex items-center gap-1.5">
+            <!-- Lifecycle Buttons -->
+            <UButton 
+              v-if="!row.original.dispatchedAt" 
+              size="xs" 
+              color="primary" 
+              variant="subtle" 
+              icon="i-lucide-play" 
+              :loading="actionLoading === row.original.id"
+              title="Dispatch"
+              @click="handleDispatch(row.original.id)" 
+            />
+            <UButton 
+              v-else-if="row.original.dispatchedAt && !row.original.returnedAt" 
+              size="xs" 
+              color="info" 
+              variant="subtle" 
+              icon="i-lucide-rotate-ccw" 
+              :loading="actionLoading === row.original.id"
+              title="Mark Returned"
+              @click="handleReturn(row.original.id)" 
+            />
+            <UButton 
+              v-else-if="row.original.dispatchedAt && row.original.returnedAt && !row.original.offloadedAt" 
+              size="xs" 
+              color="success" 
+              variant="subtle" 
+              icon="i-lucide-package-check" 
+              :loading="actionLoading === row.original.id"
+              title="Offload & Complete"
+              @click="handleOffload(row.original.id)" 
+            />
+
+            <!-- Standard CRUD Actions -->
             <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-eye"
               @click="openViewModal(row.original.id)" />
             <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil"

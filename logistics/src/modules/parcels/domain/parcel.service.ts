@@ -225,6 +225,15 @@ export async function getAdminParcelById(
   return parcel
 }
 
+export async function getParcelsByCustomerId(
+  fastify: FastifyInstance,
+  customerId: number
+) {
+  return await fastify.prisma.parcel.findMany({
+    where: { customerId }
+  })
+}
+
 export async function readyForPickupParcel(
   fastify: FastifyInstance,
   trackingNumber: string

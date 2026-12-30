@@ -1,55 +1,116 @@
 export const useManifestService = () => {
   const config = useRuntimeConfig()
-  const apiBase = config.public.logisticsApi || 'http://localhost:8001'
-  const { userToken, loadUser } = useAuthService()
+  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
+  const apiBase = `${baseUrl}/api/v1`
+  const module = 'manifests'
+  const apiBaseUrl = `${apiBase}/${module}`
+  const { userToken } = useAuthService()
 
-  loadUser()
+  const getHeaders = () => ({
+    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
+  })
 
   const getManifests = async () => {
-    return await $fetch(`${apiBase}/manifests`, {
+    return await $fetch(apiBaseUrl, {
       method: 'GET',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
+      headers: getHeaders()
     })
   }
 
-  const createManifest = async (payload: any) => {
-    return await $fetch(`${apiBase}/manifests`, {
+  const getManifestCreateOptions = async () => {
+    return await $fetch(`${apiBaseUrl}/create`, {
+      method: 'GET',
+      headers: getHeaders()
+    })
+  }
+
+const createManifest = async (payload: {
+    sectorId: number
+    vehicleId: number
+    courierId?: number | null
+    scheduledTime: string
+    parcelIds: number[]
+  }) => {
+    return await $fetch(apiBaseUrl, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      },
+      headers: getHeaders(),
       body: payload
     })
   }
 
-  const dispatchManifest = async (manifestCode: string) => {
-    return await $fetch(`${apiBase}/manifests/${manifestCode}/dispatch`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
+  const getManifestByCode = async (code: string) => {
+    return await $fetch(`${apiBaseUrl}/${code}`, {
+      method: 'GET',
+      headers: getHeaders(),
     })
   }
 
-  const completeManifest = async (manifestCode: string) => {
-    return await $fetch(`${apiBase}/manifests/${manifestCode}/complete`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
+  const updateManifest = async (
+    code: string,
+    payload: {
+      status?: string
+      totalWeightGrams?: number
+      totalVolumeCbm?: number
+      totalDeclaredValue?: number
+      totalParcels?: number
+    }
+  ) => {
+    return await $fetch(`${apiBaseUrl}/${code}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: payload
     })
   }
 
-  const arriveManifest = async (manifestCode: string) => {
-    return await $fetch(`${apiBase}/manifests/${manifestCode}/arrive`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
+  const deleteManifest = async (code: string) => {
+    return await $fetch(`${apiBaseUrl}/${code}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
     })
   }
 
-  return { getManifests, createManifest, dispatchManifest, completeManifest, arriveManifest }
+  const accumulateManifest = async (code: string) => {
+    return await $fetch(`${apiBaseUrl}/${code}/accumulate`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    })
+  }
+
+  const completeManifest = async (code: string) => {
+    return await $fetch(`${apiBaseUrl}/${code}/complete`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    })
+  }
+
+  const cancelManifest = async (code: string) => {
+    return await $fetch(`${apiBaseUrl}/${code}/cancel`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    })
+  }
+
+  const allocateManifest = async (payload: {
+    sectorId: number
+    vehicleId: number
+  }) => {
+    return await $fetch(`${apiBaseUrl}/allocate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: payload
+    })
+  }
+
+  return {
+    getManifests,
+    getManifestCreateOptions,
+    createManifest,
+    getManifestByCode,
+    updateManifest,
+    deleteManifest,
+    accumulateManifest,
+    completeManifest,
+    cancelManifest,
+    allocateManifest
+  }
 }

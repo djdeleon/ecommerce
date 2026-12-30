@@ -53,19 +53,11 @@ export const usePhysicalVehicleService = () => {
     })
   }
 
-  const getStatusesPhysicalVehicles = async () => {
-    return await $fetch(`${apiBase}/physical-vehicles/statuses`, {
-      method: 'GET',
-      headers: getHeaders(),
-    })
-  }
-
   return {
     getPhysicalVehicles,
     getPhysicalVehicleById,
     createPhysicalVehicle,
     updatePhysicalVehicle,
     deletePhysicalVehicle,
-    getStatusesPhysicalVehicles,
   }
 }

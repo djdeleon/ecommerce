@@ -136,6 +136,21 @@ function getItems(state: 'collapsed' | 'expanded') {
       },
     ] satisfies NavigationMenuItem[]
   }
+
+  if (user.value?.role === 'Customer') {
+    return [
+      {
+        label: 'Dashboard',
+        icon: 'i-lucide-home',
+        to: '/',
+      },
+      {
+        label: 'Parcels',
+        icon: 'i-lucide-package',
+        to: '/parcels',
+      },
+    ]
+  }
   return [
     {
       label: 'Dashboard',
@@ -156,6 +171,21 @@ function getItems(state: 'collapsed' | 'expanded') {
       label: 'Fleet Transports',
       icon: 'i-lucide-route',
       to: '/admin/fleet-transports'
+    },
+    {
+      label: 'Manifests',
+      icon: 'i-lucide-file-text',
+      to: '/admin/manifests'
+    },
+    {
+      label: 'Linehauls',
+      icon: 'i-lucide-route',
+      to: '/admin/linehauls'
+    },
+    {
+      label: 'Deliveries',
+      icon: 'i-lucide-truck',
+      to: '/admin/deliveries'
     },
     {
       label: 'Managers',

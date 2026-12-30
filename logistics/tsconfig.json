@@ -10,13 +10,9 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "#commons/*": ["./src/commons/*"]
+      "#commons/*": ["./src/commons/*"],
+      "#modules/*": ["./src/modules/*"]
     }
   },
-  "include": [
-    "src/**/*",
-    "tests/**/*",
-    "prisma/**/*",
-    "prisma.config.ts",
-  ]
+  "include": ["src/**/*", "tests/**/*", "prisma/**/*", "prisma.config.ts"]
 }

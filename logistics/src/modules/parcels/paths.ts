@@ -24,6 +24,8 @@ export const parcels = {
   //   outForDelivery: createPath('/parcels/:trackingNumber/out-for-delivery'),
   //   journey: createPath('/parcels/:trackingNumber/journey'),
 
+  getParcelsByCustomerId: createPath('/api/v1/parcels/:customerId'),
+
   readyForPickup: createPath(
     '/api/v1/parcels/:trackingNumber/ready-for-pickup'
   ),

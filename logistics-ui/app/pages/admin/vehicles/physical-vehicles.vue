@@ -2,7 +2,7 @@
 import { ref, onMounted, computed, reactive } from 'vue'
 import { getPaginationRowModel } from '@tanstack/vue-table'
 
-const { getPhysicalVehicles, createPhysicalVehicle, getPhysicalVehicleById, updatePhysicalVehicle, deletePhysicalVehicle, getStatusesPhysicalVehicles } = usePhysicalVehicleService()
+const { getPhysicalVehicles, createPhysicalVehicle, getPhysicalVehicleById, updatePhysicalVehicle, deletePhysicalVehicle } = usePhysicalVehicleService()
 const { getVehicleProfiles } = useVehicleProfileService()
 const toast = useToast()
 
@@ -40,7 +40,6 @@ const viewingVehicle = ref<any>(null)
 const saving = ref(false)
 const loadingDetails = ref(false)
 
-
 const newVehicle = reactive({
   plateNumber: '',
   vin: '',
@@ -48,21 +47,12 @@ const newVehicle = reactive({
   status: 'Available'
 })
 
-const loadStatuses = async () => {
-  try {
-    const res: any = await getStatusesPhysicalVehicles()
-    statusOptions.value = res.data || res || []
-  } catch (error) {
-    console.error(error)
-    statusOptions.value = ['Available', 'Transit', 'Maintenance']
-  }
-}
-
 const loadVehicles = async () => {
   loading.value = true
   try {
     const res: any = await getPhysicalVehicles()
-    vehicles.value = res.data || res || []
+    vehicles.value = res.data.physicalVehicles || res || []
+    statusOptions.value = res.data.vehicleStatuses || res || []
   } catch (err: any) {
     toast.add({ title: 'Loading Lists Failed', description: err?.data?.message, color: 'error' })
   } finally {
@@ -199,7 +189,6 @@ const columns = [
 
 onMounted(() => {
   loadVehicles()
-  loadStatuses()
 })
 
 definePageMeta({ title: 'Physical Vehicles' })

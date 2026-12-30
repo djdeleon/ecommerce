@@ -2,7 +2,8 @@ import {
   FacilityType,
   ParcelStatus,
   PipelineStatus,
-  Prisma
+  Prisma,
+  UserRole
 } from '@prisma/client'
 import { createCourier, createFacility } from '#factory'
 import { FastifyInstance } from 'fastify'
@@ -14,11 +15,28 @@ import {
 import { calculateRoutingPipeline } from '#modules/routing/service.js'
 import { generateSortingCode } from '#commons/utils/sorting-code.js'
 import { createContainerBarcode } from './containers.factory.js'
+import { createUser } from './user.factory.js'
 
 export interface CreateParcelOverrides extends Partial<Prisma.ParcelUncheckedCreateInput> {
   clientId?: number
   parcelAmount?: number
   pipelineStatus?: PipelineStatus
+  storeOverrides?: {
+    lng?: number
+    lat?: number
+    name?: string
+    barangayId?: string
+  }
+  customerOverrides?: {
+    lng?: number
+    lat?: number
+    name?: string
+    barangayId?: string
+  }
+  recipientLocation?: {
+    lng?: number
+    lat?: number
+  }
 }
 
 export async function createParcel(
@@ -139,23 +157,69 @@ export async function createParcel(
     targetClientId = client.id
   }
 
-  // Create Store with mandatory externalFacilityId and barangayId
-  const store = await fastify.prisma.store.create({
-    data: {
-      clientId: targetClientId,
-      externalFacilityId: randomSuffix,
-      name: `Store ${randomSuffix}`,
-      contactNumber: '09225325754',
-      streetAddress: 'Bulacan 123 Main St.',
-      barangayId: brgy.id
-    }
-  })
+  let storeId: number | null = null
+  if (
+    overrides.storeOverrides &&
+    Object.keys(overrides.storeOverrides).length > 0
+  ) {
+    const { lng, lat, ...storeOverrides } = overrides.storeOverrides
+    const store = await fastify.prisma.store.create({
+      data: {
+        clientId: targetClientId,
+        externalFacilityId: randomSuffix,
+        name: `Store ${randomSuffix}`,
+        contactNumber: '09225325754',
+        streetAddress: 'Bulacan 123 Main St.',
+        barangayId: brgy.id,
+        ...storeOverrides
+      }
+    })
+    storeId = store.id
 
-  await fastify.prisma.$executeRaw`
-    UPDATE stores
-    SET location = ST_SetSRID(ST_MakePoint(${14.22}, ${123.423}), 4326)
-    WHERE id = ${store.id}
-  `
+    const storeLng = overrides.storeOverrides?.lng ?? 121.04
+    const storeLat = overrides.storeOverrides?.lat ?? 14.5
+    await fastify.prisma.$executeRaw`
+      UPDATE stores
+      SET location = ST_SetSRID(ST_MakePoint(${storeLng}, ${storeLat}), 4326)
+      WHERE id = ${store.id}
+    `
+  }
+
+  let customerId: number | null = null
+  if (
+    overrides.customerOverrides &&
+    Object.keys(overrides.customerOverrides).length > 0
+  ) {
+    const {
+      lng: _lng,
+      lat: _lat,
+      name,
+      ...customerOverrides
+    } = overrides.customerOverrides
+
+    const customerUser = await createUser(app, UserRole.Customer, {
+      firstName: name
+    })
+
+    const customer = await fastify.prisma.customer.create({
+      data: {
+        userId: customerUser.user.id,
+        contactNumber: '09225325754',
+        streetAddress: 'Bulacan 123 Main St.',
+        barangayId: brgy.id,
+        ...customerOverrides
+      }
+    })
+    customerId = customer.id
+
+    const customerLng = overrides.customerOverrides?.lng ?? 121.04
+    const customerLat = overrides.customerOverrides?.lat ?? 14.5
+    await fastify.prisma.$executeRaw`
+      UPDATE customers
+      SET location = ST_SetSRID(ST_MakePoint(${customerLng}, ${customerLat}), 4326)
+      WHERE id = ${customer.id}
+    `
+  }
 
   const trackingNumber = `TRK-${Date.now()}-${randomSuffix}`
   const externalOrderId = `EXT-${randomSuffix}`
@@ -173,9 +237,20 @@ export async function createParcel(
     clientId: _clientId,
     parcelAmount: _parcelAmount,
     pipelineStatus,
+    storeOverrides: _storeOverrides,
+    customerOverrides: _customerOverrides,
+    recipientLocation,
     ...parcelOverrides
   } = overrides
   const initialStatus = parcelOverrides.status || ParcelStatus.Booked
+
+  if (storeId) {
+    parcelOverrides.storeId = storeId
+  }
+
+  if (customerId) {
+    parcelOverrides.customerId = customerId
+  }
 
   const parcel = await fastify.prisma.parcel.create({
     data: {
@@ -196,7 +271,6 @@ export async function createParcel(
       currentFacilityId: originId,
       sortingCode,
       routingPipeline,
-      storeId: store.id,
       recipientName: 'Doe John',
       recipientAddress: 'Marilao San Pablo 123 St.',
       recipientPhone: '09244562453',
@@ -236,9 +310,11 @@ export async function createParcel(
     await seedParcelPipeline(fastify, parcel.id, originId, pipelineStatus)
   }
 
+  const recipLng = recipientLocation?.lng ?? 121.05
+  const recipLat = recipientLocation?.lat ?? 14.55
   await fastify.prisma.$executeRaw`
     UPDATE parcels
-    SET recipient_location = ST_SetSRID(ST_MakePoint(${14.22}, ${123.423}), 4326)
+    SET recipient_location = ST_SetSRID(ST_MakePoint(${recipLng}, ${recipLat}), 4326)
     WHERE id = ${parcel.id}
   `
 

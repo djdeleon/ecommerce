@@ -166,11 +166,16 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
 
   const { token: megaGatewayToken } = await createUser(
     fastify,
-    UserRole.Manager,
+    UserRole.Admin,
     {
-      assignedFacilityId: megaGateway.id
+      assignedFacilityId: megaGateway.id,
+      email: 'admin-mnl@example.com'
     }
   )
+  await createUser(fastify, UserRole.Manager, {
+    assignedFacilityId: megaGateway.id,
+    email: 'manager-mnl@example.com'
+  })
 
   await fastify.prisma.region.upsert({
     where: { id: '1300000000' },
@@ -250,7 +255,8 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
 
     await createCourier(fastify, {
       userOverrides: {
-        assignedFacilityId: megaGateway.id
+        assignedFacilityId: megaGateway.id,
+        email: `crr-mnl-van${i}@example.com`
       },
       currentFacilityId: megaGateway.id
     })
@@ -289,7 +295,8 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
     })
     await createCourier(fastify, {
       userOverrides: {
-        assignedFacilityId: megaGateway.id
+        assignedFacilityId: megaGateway.id,
+        email: `crr-mnl-motor${i}@example.com`
       },
       currentFacilityId: megaGateway.id
     })
@@ -368,11 +375,16 @@ export async function localBranchFacility(
 
   const { token: localBranchToken } = await createUser(
     fastify,
-    UserRole.Manager,
+    UserRole.Admin,
     {
-      assignedFacilityId: localBranch.id
+      assignedFacilityId: localBranch.id,
+      email: 'admin-mar@example.com'
     }
   )
+  await createUser(fastify, UserRole.Manager, {
+    assignedFacilityId: localBranch.id,
+    email: 'manager-mar@example.com'
+  })
 
   await fastify.prisma.region.upsert({
     where: { id: '1300000000' },
@@ -406,6 +418,14 @@ export async function localBranchFacility(
           [121.079017, 14.618],
           [121.081742, 14.623036],
           [121.097633, 14.619783],
+          [121.10496, 14.621358],
+          [121.104989, 14.629395],
+          [121.108693, 14.636472],
+          [121.100845, 14.644581],
+          [121.089698, 14.646052],
+          [121.088456, 14.644246],
+          [121.07733, 14.635216],
+          [121.07438, 14.628329],
           [121.079017, 14.618]
         ]
       ]
@@ -487,14 +507,16 @@ export async function localBranchFacility(
 
     await createCourier(fastify, {
       userOverrides: {
-        assignedFacilityId: localBranch.id
+        assignedFacilityId: localBranch.id,
+        email: `crr-mar-van${i}@example.com`
       },
       currentFacilityId: localBranch.id
     })
   }
 
+  const mcProfileACount = 2
   // 2 Motorcycles
-  const mcProfile = await fastify.prisma.vehicleProfile.create({
+  const mcProfileA = await fastify.prisma.vehicleProfile.create({
     data: {
       brand: 'Honda',
       modelName: 'Wave RSX Drum',
@@ -508,11 +530,10 @@ export async function localBranchFacility(
       type: VehicleType.Motorcycle
     }
   })
-
-  for (let i = 1; i <= 2; i++) {
+  for (let i = 1; i <= mcProfileACount; i++) {
     const motor = await fastify.prisma.physicalVehicle.create({
       data: {
-        vehicleProfileId: mcProfile.id,
+        vehicleProfileId: mcProfileA.id,
         assignedFacilityId: localBranch.id,
         status: PhysicalVehicleStatus.Available,
         plateNumber: `MC-00${i}`
@@ -526,8 +547,50 @@ export async function localBranchFacility(
     })
     await createCourier(fastify, {
       userOverrides: {
-        assignedFacilityId: localBranch.id
+        assignedFacilityId: localBranch.id,
+        email: `crr-mar-motor${i}@example.com`
       },
+      firstName: `Courier ${i}`,
+      currentFacilityId: localBranch.id
+    })
+  }
+
+  // 2 Motorcycles
+  const mcProfileB = await fastify.prisma.vehicleProfile.create({
+    data: {
+      brand: 'Honda',
+      modelName: 'Wave RSX Drum',
+      variant: '55L Top-Box',
+      maxWeightCapacityG: 20000,
+      maxUsableVolumeCbm: 0.055,
+      allocationVolumeTarget: 0.85,
+      lengthMm: 450,
+      widthMm: 400,
+      heightMm: 320,
+      type: VehicleType.Motorcycle
+    }
+  })
+  for (let i = 1; i <= 2; i++) {
+    const motor = await fastify.prisma.physicalVehicle.create({
+      data: {
+        vehicleProfileId: mcProfileB.id,
+        assignedFacilityId: localBranch.id,
+        status: PhysicalVehicleStatus.Available,
+        plateNumber: `MC-00${mcProfileACount + i}`
+      }
+    })
+    await fastify.prisma.physicalVehicleLog.create({
+      data: {
+        physicalVehicleId: motor.id,
+        status: PhysicalVehicleStatus.Available
+      }
+    })
+    await createCourier(fastify, {
+      userOverrides: {
+        assignedFacilityId: localBranch.id,
+        email: `crr-mar-motor${mcProfileACount + i}@example.com`
+      },
+      firstName: `Courier ${mcProfileACount + i}`,
       currentFacilityId: localBranch.id
     })
   }
@@ -611,7 +674,7 @@ async function distributionCenterFacility(
     parentId
   })
 
-  const { token } = await createUser(fastify, UserRole.Manager, {
+  const { token } = await createUser(fastify, UserRole.Admin, {
     assignedFacilityId: distributionCenter.id
   })
 

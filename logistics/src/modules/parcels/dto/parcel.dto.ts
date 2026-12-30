@@ -10,6 +10,10 @@ export const ParcelTrackingParamsSchema = Type.Object({
   trackingNumber: Type.String({ minLength: 1 })
 })
 
+export const ParcelCustomerIdParamsSchema = Type.Object({
+  customerId: PositiveIntId
+})
+
 export const ParcelBagParamsSchema = Type.Object({
   trackingNumber: Type.String({ minLength: 1 }),
   containerBarcodeId: Type.Integer({ minimum: 1 })
@@ -35,6 +39,11 @@ export const CreateParcelBodySchema = Type.Intersect([
 
 export const CreateParcelSchema = {
   body: CreateParcelBodySchema
+}
+
+// --- getParcelsByCustomerId---
+export const GetParcelsByCustomerIdSchema = {
+  params: ParcelCustomerIdParamsSchema
 }
 
 // --- ReadyForPickup State ---
@@ -131,6 +140,7 @@ export const RejectedSchema = {
 // Inferred Static Types (1-to-1 with Handlers & Services)
 // ============================================================================
 export type CreateParcelBody = Static<typeof CreateParcelBodySchema>
+export type ParcelCustomerIdParams = Static<typeof ParcelCustomerIdParamsSchema>
 export type ParcelTrackingParams = Static<typeof ParcelTrackingParamsSchema>
 export type ParcelBagParams = Static<typeof ParcelBagParamsSchema>
 export type ParcelDeliveryParams = Static<typeof ParcelDeliveryParamsSchema>

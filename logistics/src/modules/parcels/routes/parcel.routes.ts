@@ -12,6 +12,7 @@ import {
   DepartedFromOriginHubSchema,
   DroppedAtOriginHubSchema,
   FailedDeliverySchema,
+  GetParcelsByCustomerIdSchema,
   InCargoSchema,
   OffloadedSchema,
   OutForDeliverySchema,
@@ -24,13 +25,14 @@ import {
   arrivedAtHubParcelHandler,
   baggedParcelHandler,
   bagParcelHandler,
-  createParcelController,
+  createParcelHandler,
   deliverParcelHandler,
   deliveryParcelHandler,
   departedFromHubParcelHandler,
   departedFromOriginHubParcelHandler,
   droppedAtOriginHubParcelHandler,
   failedDeliveryParcelHandler,
+  getParcelsByCustomerIdHandler,
   inCargoParcelHandler,
   offloadedParcelHandler,
   outForDeliveryParcelHandler,
@@ -42,15 +44,24 @@ import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import { clientApiKeyAuth } from '#commons/middlewares/client-api-key-auth.js'
 
 const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
+  fastify.get(
+    parcels.getParcelsByCustomerId.url,
+    {
+      schema: GetParcelsByCustomerIdSchema,
+      preHandler: [userAuth]
+    },
+    getParcelsByCustomerIdHandler
+  )
+
   fastify.post(
     parcels.store,
     { schema: CreateParcelSchema, preHandler: [userAuth] },
-    createParcelController
+    createParcelHandler
   )
 
   fastify.patch(
     parcels.readyForPickup.url,
-    { schema: ReadyForPickupSchema, preHandler: [clientApiKeyAuth] },
+    { schema: ReadyForPickupSchema, preHandler: [userAuth] },
     readyForPickupParcelHandler
   )
 
