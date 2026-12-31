@@ -142,10 +142,48 @@ export async function courierTasks(fastify: FastifyInstance) {
           }
         }
       },
-      barcodes: true
+      barcodes: true,
+      networkLeg: { include: { destinationFacility: true } }
     },
-    orderBy: { scheduledTime: 'asc' }
+    orderBy: { scheduledAt: 'desc' }
   })
+
+  // Fetch Destination Facility coordinates using PostGIS ST_X and ST_Y
+  const destinationFacilityIds = [
+    ...new Set(
+      fleetTransports
+        .map((ft) => ft.networkLeg?.destinationFacilityId)
+        .filter(Boolean)
+    )
+  ]
+
+  const destinationFacilityCoordsMap: Record<number, { lng: number; lat: number }> = {}
+
+  if (destinationFacilityIds.length > 0) {
+    const facilitiesRaw: any = await fastify.prisma.$queryRaw`
+      SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+      FROM facilities WHERE id = ANY(${destinationFacilityIds})
+    `.catch(() => [])
+
+    facilitiesRaw.forEach((f: any) => {
+      destinationFacilityCoordsMap[f.id] = { lng: f.lng, lat: f.lat }
+    })
+  }
+
+  // Fetch NetworkLeg GeoJSON routes using ST_AsGeoJSON
+  const networkLegIds = [...new Set(fleetTransports.map((ft) => ft.networkLegId).filter(Boolean))]
+  const networkLegRoutesMap: Record<number, any> = {}
+
+  if (networkLegIds.length > 0) {
+    const legsRaw: any = await fastify.prisma.$queryRaw`
+      SELECT id, ST_AsGeoJSON(route)::json as route_geojson 
+      FROM network_legs WHERE id = ANY(${networkLegIds})
+    `.catch(() => [])
+
+    legsRaw.forEach((l: any) => {
+      networkLegRoutesMap[l.id] = l.route_geojson
+    })
+  }
 
   const allStoreIds = [
     ...new Set(
@@ -155,18 +193,15 @@ export async function courierTasks(fastify: FastifyInstance) {
     )
   ]
   const storeCoordsMap: Record<number, { lng: number; lat: number }> = {}
-
   if (allStoreIds.length > 0) {
     const storesRaw: any = await fastify.prisma.$queryRaw`
       SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
       FROM stores WHERE id = ANY(${allStoreIds})
     `.catch(() => [])
-
     storesRaw.forEach((s: any) => {
       storeCoordsMap[s.id] = { lng: s.lng, lat: s.lat }
     })
   }
-
   const allCustomerIds = [
     ...new Set(
       fleetTransports.flatMap(
@@ -176,13 +211,11 @@ export async function courierTasks(fastify: FastifyInstance) {
     )
   ]
   const customerCoordsMap: Record<number, { lng: number; lat: number }> = {}
-
   if (allCustomerIds.length > 0) {
     const customersRaw: any = await fastify.prisma.$queryRaw`
       SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
       FROM customers WHERE id = ANY(${allCustomerIds})
     `.catch(() => [])
-
     customersRaw.forEach((c: any) => {
       customerCoordsMap[c.id] = { lng: c.lng, lat: c.lat }
     })
@@ -222,9 +255,36 @@ export async function courierTasks(fastify: FastifyInstance) {
         }
       : null
 
+    const destId = ft.networkLeg?.destinationFacilityId
+    const formattedDestinationFacility = ft.networkLeg?.destinationFacility
+      ? {
+          ...ft.networkLeg.destinationFacility,
+          location:
+            destId && destinationFacilityCoordsMap[destId]
+              ? {
+                  type: 'Point',
+                  coordinates: [
+                    destinationFacilityCoordsMap[destId].lng,
+                    destinationFacilityCoordsMap[destId].lat
+                  ]
+                }
+              : null
+        }
+      : null
+
+    const formattedNetworkLeg = ft.networkLeg
+      ? {
+          ...ft.networkLeg,
+          destinationFacility: formattedDestinationFacility,
+          route: ft.networkLegId && networkLegRoutesMap[ft.networkLegId] ? networkLegRoutesMap[ft.networkLegId] : null
+        }
+      : null
+
     return {
       ...ft,
       manifest: formattedManifest,
+      networkLeg: formattedNetworkLeg,
+      route: formattedNetworkLeg?.route || ft.route, // Make route accessible directly on ft for linehauls
       facilityName: ft.facility.name,
       email: ft.courier?.user.email || '-',
       courierName: ft.courier
@@ -235,10 +295,8 @@ export async function courierTasks(fastify: FastifyInstance) {
         : 'Unassigned'
     }
   })
-
   return formattedData
 }
-
 export async function schedules(fastify: FastifyInstance, facilityId: number) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
     where: {
@@ -442,7 +500,7 @@ export async function dispatchFleetTransport(
     fleetTransport.barcodes.length === 0
   ) {
     throw Error(
-      'Cannot dispatch as there is no loaded master bags for this tranport.'
+      'Cannot dispatch as there is no loaded container barcodes for this tranport.'
     )
   }
 
@@ -508,7 +566,7 @@ export async function arriveFleetTransport(
       manifest: { include: { parcels: true } },
       linehaul: { include: { parcels: true } },
       facility: true,
-      networkLeg: true
+      networkLeg: { include: { destinationFacility: true } }
     }
   })
 
@@ -524,6 +582,15 @@ export async function arriveFleetTransport(
       where: { id },
       data: { arrivedAt: new Date() }
     })
+
+    if (fleetTransport.linehaul) {
+      await tx.linehaul.update({
+        where: { fleetTransportId: fleetTransport.id},
+        data: {
+          status: LinehaulStatus.Completed
+        }
+      })
+    }
 
     for (const parcel of fleetTransport.linehaul?.parcels || []) {
       const targetFacilityId = fleetTransport.networkLeg?.destinationFacilityId
@@ -683,11 +750,13 @@ export async function offloadFleetTransport(
   const fleetTransport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
     where: { id },
     include: {
+      facility: true,
       vehicle: true,
       courier: true,
       manifest: { include: { parcels: true } },
       linehaul: { include: { parcels: true } },
-      facility: true
+      barcodes: true,
+      networkLeg: { include: { destinationFacility: true } }
     }
   })
 
@@ -711,6 +780,13 @@ export async function offloadFleetTransport(
           linehaul: { update: { status: LinehaulStatus.Completed } }
         }
       })
+
+      for (const barcode of fleetTransport.barcodes) {
+        await tx.containerBarcode.update({
+          where: { id: barcode.id },
+          data: { status: ContainerStatus.Delivered }
+        })
+      }
     } else if (fleetTransport.manifest) {
       await tx.fleetTransport.update({
         where: { id },
@@ -768,6 +844,55 @@ export async function offloadFleetTransport(
           courierId: fleetTransport.courierId,
           status: CourierStatus.Available
         }
+      })
+    }
+
+    if (
+      fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
+      fleetTransport.networkLeg
+    ) {
+      const originFacilityId = fleetTransport.facilityId
+      const destinationFacilityId = fleetTransport.networkLeg.destinationFacilityId
+
+      const destFacLoc: any = await tx.$queryRaw`
+        SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+        FROM facilities WHERE id = ${destinationFacilityId}
+      `.catch(() => [])
+
+      const origFacLoc: any = await tx.$queryRaw`
+        SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+        FROM facilities WHERE id = ${originFacilityId}
+      `.catch(() => [])
+
+      const destLng = destFacLoc[0]?.lng
+      const destLat = destFacLoc[0]?.lat
+      const origLng = origFacLoc[0]?.lng
+      const origLat = origFacLoc[0]?.lat
+
+      let osrmReturnRouteData = null
+
+      if (destLng && destLat && origLng && origLat) {
+        try {
+          const osrmRes: any = await fetch(
+            `https://router.project-osrm.org/route/v1/driving/${destLng},${destLat};${origLng},${origLat}?overview=full&geometries=geojson`
+          ).then((res) => res.json())
+
+          if (osrmRes.routes && osrmRes.routes.length > 0) {
+            osrmReturnRouteData = osrmRes.routes[0].geometry
+          }
+        } catch (err) {
+          console.warn('OSRM Return Route calculation failed:', err)
+        }
+      }
+
+      await storeFleetTransport(tx, {
+        facilityId: fleetTransport.facilityId,
+        courierId: fleetTransport.courierId,
+        vehicleId: fleetTransport.vehicleId,
+        networkLegId: null,
+        route: osrmReturnRouteData,
+        scheduledTime: new Date(),
+        scheduledFor: FleetTransportType.Backhaul
       })
     }
 

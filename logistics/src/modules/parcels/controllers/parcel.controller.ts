@@ -19,6 +19,7 @@ import {
   failedDeliveryParcel,
   getParcelsByCustomerId,
   inCargoParcel,
+  looseParcels,
   offloadedParcel,
   outForDeliveryParcel,
   pickUpParcel,
@@ -34,6 +35,16 @@ import {
   ParcelTrackingParams,
   RejectedBody
 } from '../dto/parcel.dto.js'
+
+export async function looseParcelHandler(
+  request: FastifyRequest,
+  reply: FastifyReply
+) {
+  return reply.code(200).send({
+    message: 'Loose Parcels retrieved successfully.',
+    data: await looseParcels(reply.server, request.user.assignedFacilityId)
+  })
+}
 
 export async function createParcelHandler(
   req: FastifyRequest<{ Body: CreateParcelBody }>,

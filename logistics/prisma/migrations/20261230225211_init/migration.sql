@@ -22,7 +22,7 @@ CREATE TYPE "VehicleType" AS ENUM ('van', 'truck', 'motorcycle');
 CREATE TYPE "PhysicalVehicleStatus" AS ENUM ('available', 'in_transit', 'maintenance');
 
 -- CreateEnum
-CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'linehaul', 'delivery');
+CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'linehaul', 'backhaul', 'delivery');
 
 -- CreateEnum
 CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'accumulating', 'completed', 'cancelled');

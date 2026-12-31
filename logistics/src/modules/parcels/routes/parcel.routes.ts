@@ -34,6 +34,7 @@ import {
   failedDeliveryParcelHandler,
   getParcelsByCustomerIdHandler,
   inCargoParcelHandler,
+  looseParcelHandler,
   offloadedParcelHandler,
   outForDeliveryParcelHandler,
   pickUpParcelHandler,
@@ -44,12 +45,11 @@ import { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import { clientApiKeyAuth } from '#commons/middlewares/client-api-key-auth.js'
 
 const vehicleProfileRoutes: FastifyPluginAsyncTypebox = async (fastify) => {
+  fastify.get(parcels.loose, { preHandler: [userAuth] }, looseParcelHandler)
+
   fastify.get(
     parcels.getParcelsByCustomerId.url,
-    {
-      schema: GetParcelsByCustomerIdSchema,
-      preHandler: [userAuth]
-    },
+    { schema: GetParcelsByCustomerIdSchema, preHandler: [userAuth] },
     getParcelsByCustomerIdHandler
   )
 

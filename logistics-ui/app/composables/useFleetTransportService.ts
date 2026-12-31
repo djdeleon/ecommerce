@@ -1,4 +1,4 @@
-export type FleetTransportPurpose = 'Manifest' | 'Linehaul' | 'Delivery'
+export type FleetTransportPurpose = 'Manifest' | 'Linehaul' | 'Backhaul' | 'Delivery'
 
 export interface FleetTransport {
   id: number

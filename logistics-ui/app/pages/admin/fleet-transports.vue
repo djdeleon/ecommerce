@@ -139,16 +139,23 @@ const columns = [
     header: 'Status',
     cell: ({ row }: any) => {
       const run = row.original
-      if (run.scheduledFor === "Manifest" || run.scheduledFor === "Delivery") {
-        if (run.dispatchedAt && !run.returnedAt) return h(UBadge, { color: 'primary', variant: 'subtle' }, () => 'In Transit')
-        if (run.dispatchedAt && run.returnedAt && !run.offloadedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Returned')
-        if (run.dispatchedAt && run.returnedAt && run.offloadedAt) return h(UBadge, { color: 'success', variant: 'subtle' }, () => 'Completed')
+      if (run.scheduledFor === "Manifest") {
+        if (run.dispatchedAt && !run.returnedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'In Transit')
+        if (run.dispatchedAt && run.returnedAt && !run.offloadedAt) return h(UBadge, { color: 'error', variant: 'subtle' }, () => 'Returned')
+        if (run.dispatchedAt && run.returnedAt && run.offloadedAt) return h(UBadge, { color: 'success', variant: 'subtle' }, () => 'Offloaded')
       }
       else if (run.scheduledFor === "Linehaul") {
-        if (run.dispatchedAt) return h(UBadge, { color: 'primary', variant: 'subtle' }, () => 'In Transit')
-        if (run.dispatchedAt && run.arrivedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Arrived')
-        if (run.dispatchedAt && run.arrivedAt && run.offloadedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Offloaded')
-        if (run.dispatchedAt && run.arrivedAt && run.returnedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'Returned')
+        if (run.dispatchedAt && !run.arrivedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'In Transit')
+        if (run.dispatchedAt && run.arrivedAt && !run.offloadedAt) return h(UBadge, { color: 'error', variant: 'subtle' }, () => 'Arrived')
+        if (run.dispatchedAt && run.arrivedAt && run.offloadedAt) return h(UBadge, { color: 'success', variant: 'subtle' }, () => 'Offloaded')
+      }
+      else if (run.scheduledFor === "Backhaul") {
+        if (run.dispatchedAt && !run.returnedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'In Transit')
+        if (run.dispatchedAt && run.returnedAt) return h(UBadge, { color: 'success', variant: 'subtle' }, () => 'Returned')
+      }
+      else if (run.scheduledFor === "Delivery") {
+        if (run.dispatchedAt && !run.returnedAt) return h(UBadge, { color: 'info', variant: 'subtle' }, () => 'In Transit')
+        if (run.dispatchedAt && run.returnedAt) return h(UBadge, { color: 'success', variant: 'subtle' }, () => 'Returned')
       }
       return h(UBadge, { color: 'warning', variant: 'subtle' }, () => 'Scheduled')
     }
@@ -332,36 +339,15 @@ headerActions.value = h(UButton, {
         <template #actions-cell="{ row }">
           <div class="flex items-center gap-1.5">
             <!-- Lifecycle Buttons -->
-            <UButton 
-              v-if="!row.original.dispatchedAt" 
-              size="xs" 
-              color="primary" 
-              variant="subtle" 
-              icon="i-lucide-play" 
-              :loading="actionLoading === row.original.id"
-              title="Dispatch"
-              @click="handleDispatch(row.original.id)" 
-            />
-            <UButton 
-              v-else-if="row.original.dispatchedAt && !row.original.returnedAt" 
-              size="xs" 
-              color="info" 
-              variant="subtle" 
-              icon="i-lucide-rotate-ccw" 
-              :loading="actionLoading === row.original.id"
-              title="Mark Returned"
-              @click="handleReturn(row.original.id)" 
-            />
-            <UButton 
-              v-else-if="row.original.dispatchedAt && row.original.returnedAt && !row.original.offloadedAt" 
-              size="xs" 
-              color="success" 
-              variant="subtle" 
-              icon="i-lucide-package-check" 
-              :loading="actionLoading === row.original.id"
-              title="Offload & Complete"
-              @click="handleOffload(row.original.id)" 
-            />
+            <UButton v-if="!row.original.dispatchedAt" size="xs" color="primary" variant="subtle" icon="i-lucide-play"
+              :loading="actionLoading === row.original.id" title="Dispatch" @click="handleDispatch(row.original.id)" />
+            <UButton v-else-if="row.original.dispatchedAt && !row.original.returnedAt" size="xs" color="info"
+              variant="subtle" icon="i-lucide-rotate-ccw" :loading="actionLoading === row.original.id"
+              title="Mark Returned" @click="handleReturn(row.original.id)" />
+            <UButton v-else-if="row.original.dispatchedAt && row.original.returnedAt && !row.original.offloadedAt"
+              size="xs" color="success" variant="subtle" icon="i-lucide-package-check"
+              :loading="actionLoading === row.original.id" title="Offload & Complete"
+              @click="handleOffload(row.original.id)" />
 
             <!-- Standard CRUD Actions -->
             <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-eye"

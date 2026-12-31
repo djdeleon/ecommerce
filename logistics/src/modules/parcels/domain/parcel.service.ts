@@ -10,6 +10,15 @@ import {
 } from '../state-machine.js'
 import { completeManifest } from '#modules/manifests/service.js'
 
+export async function looseParcels(
+  fastify: FastifyInstance,
+  facilityId: number
+) {
+  return await fastify.prisma.parcel.findMany({
+    where: { currentFacilityId: facilityId }
+  })
+}
+
 export async function createParcel(
   fastify: FastifyInstance,
   command: CreateParcelCommand

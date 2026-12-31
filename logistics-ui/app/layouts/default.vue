@@ -71,7 +71,7 @@ function getItems(state: 'collapsed' | 'expanded') {
     return [
       {
         label: 'Dashboard',
-        icon: 'i-lucide-home',
+        icon: 'i-lucide-layout-dashboard',
         to: '/manager/dashboard',
       },
       {
@@ -123,13 +123,8 @@ function getItems(state: 'collapsed' | 'expanded') {
             ? [
               {
                 label: 'Conveyor & Tunnel Scan',
-                icon: 'i-lucide-play-circle',
+                icon: 'i-lucide-scan',
                 to: '/manager/sortation'
-              },
-              {
-                label: 'Master Bags',
-                icon: 'i-lucide-package-open',
-                to: '/manager/sortation/master-bags'
               }
             ]
             : []
@@ -141,7 +136,7 @@ function getItems(state: 'collapsed' | 'expanded') {
     return [
       {
         label: 'Dashboard',
-        icon: 'i-lucide-home',
+        icon: 'i-lucide-layout-dashboard',
         to: '/',
       },
       {
@@ -151,10 +146,11 @@ function getItems(state: 'collapsed' | 'expanded') {
       },
     ]
   }
+
   return [
     {
       label: 'Dashboard',
-      icon: 'i-lucide-home',
+      icon: 'i-lucide-layout-dashboard',
       to: '/admin/dashboard',
     },
     {
@@ -164,12 +160,12 @@ function getItems(state: 'collapsed' | 'expanded') {
     },
     {
       label: 'Clients',
-      icon: 'i-lucide-shield-user',
+      icon: 'i-lucide-shield-check',
       to: '/admin/clients',
     },
     {
       label: 'Fleet Transports',
-      icon: 'i-lucide-route',
+      icon: 'i-lucide-navigation',
       to: '/admin/fleet-transports'
     },
     {
@@ -179,8 +175,13 @@ function getItems(state: 'collapsed' | 'expanded') {
     },
     {
       label: 'Linehauls',
-      icon: 'i-lucide-route',
+      icon: 'i-lucide-milestone',
       to: '/admin/linehauls'
+    },
+    {
+      label: 'Backhauls',
+      icon: 'i-lucide-milestone',
+      to: '/admin/backhauls'
     },
     {
       label: 'Deliveries',
@@ -189,7 +190,7 @@ function getItems(state: 'collapsed' | 'expanded') {
     },
     {
       label: 'Managers',
-      icon: 'i-lucide-user-shield',
+      icon: 'i-lucide-user-cog',
       to: '/admin/managers',
     },
     {
@@ -206,7 +207,7 @@ function getItems(state: 'collapsed' | 'expanded') {
             },
             {
               label: 'Sectors',
-              icon: 'i-lucide-orbit',
+              icon: 'i-lucide-map',
               to: '/admin/network-infrastructures/sectors'
             },
             {
@@ -230,29 +231,34 @@ function getItems(state: 'collapsed' | 'expanded') {
               to: '/admin/fulfillment-sortation/sorting-batches'
             },
             {
-              label: 'Master Bags',
-              icon: 'i-lucide-package-open',
-              to: '/admin/fulfillment-sortation/master-bags'
+              label: 'Manual Sort & Bagging',
+              icon: 'i-lucide-package-plus',
+              to: '/admin/fulfillment-sortation/manual-sort'
             }
           ]
           : []
     },
     {
       label: 'Utilities',
-      icon: 'i-lucide-boxes',
+      icon: 'i-lucide-wrench',
       defaultOpen: true,
       children:
         state === 'expanded'
           ? [
             {
               label: 'Container Profiles',
-              icon: 'i-lucide-layers',
+              icon: 'i-lucide-box-select',
               to: '/admin/utilities/container-profiles'
             },
             {
               label: 'Containers',
-              icon: 'i-lucide-package-open',
+              icon: 'i-lucide-package-2',
               to: '/admin/utilities/containers'
+            },
+            {
+              label: 'Container Barcodes',
+              icon: 'i-lucide-scan-barcode',
+              to: '/admin/utilities/container-barcodes'
             }
           ]
           : []
@@ -269,7 +275,7 @@ function getItems(state: 'collapsed' | 'expanded') {
     },
     {
       label: 'Vehicles',
-      icon: 'i-lucide-truck',
+      icon: 'i-lucide-car',
       defaultOpen: true,
       children:
         state === 'expanded'
@@ -281,7 +287,7 @@ function getItems(state: 'collapsed' | 'expanded') {
             },
             {
               label: 'Physical Vehicles',
-              icon: 'i-lucide-car',
+              icon: 'i-lucide-truck',
               to: '/admin/vehicles/physical-vehicles'
             }
           ]
@@ -296,15 +302,18 @@ function getItems(state: 'collapsed' | 'expanded') {
           ? [
             {
               label: 'General',
-              icon: 'i-lucide-house'
+              icon: 'i-lucide-sliders',
+              to: '/admin/settings/general'
             },
             {
               label: 'Team',
-              icon: 'i-lucide-users'
+              icon: 'i-lucide-users-2',
+              to: '/admin/settings/team'
             },
             {
               label: 'Billing',
-              icon: 'i-lucide-credit-card'
+              icon: 'i-lucide-credit-card',
+              to: '/admin/settings/billing'
             }
           ]
           : []

@@ -13,19 +13,9 @@ const createPath = <T extends Record<string, string | number>>(
 }
 
 export const parcels = {
-  //   getArrivedAtOriginHub: createPath('/parcels/arrived-at-origin-hub'),
+  loose: '/api/v1/parcels/loose',
   store: '/parcels',
-  //   waybill: createPath('/parcels/:trackingNumber/waybill'),
-  //   pickedUp: createPath('/parcels/:trackingNumber/picked-up'),
-  //   bagged: createPath('/parcels/:trackingNumber/bagged'),
-  //   departedFromHub: createPath('/parcels/:trackingNumber/departed-from-hub'),
-  //   arrivedAtHub: createPath('/parcels/:trackingNumber/arrived-at-hub'),
-  //   delivered: createPath('/parcels/:trackingNumber/delivered'),
-  //   outForDelivery: createPath('/parcels/:trackingNumber/out-for-delivery'),
-  //   journey: createPath('/parcels/:trackingNumber/journey'),
-
   getParcelsByCustomerId: createPath('/api/v1/parcels/:customerId'),
-
   readyForPickup: createPath(
     '/api/v1/parcels/:trackingNumber/ready-for-pickup'
   ),

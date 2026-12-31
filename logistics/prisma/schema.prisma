@@ -63,6 +63,7 @@ enum PhysicalVehicleStatus {
 enum FleetTransportType {
   Manifest     @map("manifest")
   Linehaul     @map("linehaul")
+  Backhaul     @map("backhaul")
   Delivery     @map("delivery")
 }
 
@@ -77,6 +78,13 @@ enum LinehaulStatus {
   Scheduled    @map("scheduled")
   InTransit    @map("in_transit")
   Completed    @map("completed")
+  Cancelled    @map("cancelled")
+}
+
+enum BackhaulStatus {
+  Scheduled    @map("scheduled")
+  InTransit    @map("in_transit")
+  Returned     @map("returned")
   Cancelled    @map("cancelled")
 }
 

@@ -201,7 +201,7 @@ export async function storeLinehaul(
       containerBarcodeIds.map((barcodeId) =>
         tx.containerBarcode.update({
           where: { id: barcodeId },
-          data: { fleetTransportId: fleetTransport.id },
+          data: { fleetTransportId: fleetTransport.id, status: ContainerStatus.InCargo },
           include: { parcels: true }
         })
       )
