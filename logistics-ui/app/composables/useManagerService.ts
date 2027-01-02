@@ -1,12 +1,20 @@
+export interface Manager {
+  id: number
+  firstName: string
+  lastName: string
+  email: string
+  role: string
+  assignedFacilityId?: number | null
+}
+
 export const useManagerService = () => {
-  const config = useRuntimeConfig()
-  const apiBase = config.public.logisticsApi || 'http://localhost:8001'
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/managers'
 
-  const getManagers = async () => {
-    return await $fetch(`${apiBase}/managers`, {
-      method: 'GET'
-    })
+  const getManagers = () =>
+    $logisticsApi<ApiResponse<Manager[]>>(endpoint)
+
+  return {
+    getManagers,
   }
-
-  return { getManagers }
 }

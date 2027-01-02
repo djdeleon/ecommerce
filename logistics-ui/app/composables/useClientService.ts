@@ -1,56 +1,63 @@
+import type { ApiResponse } from '~/composables/useContainerProfileService'
+
+export interface Client {
+  id: number
+  name: string
+  webhookUrl?: string | null
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ClientQueryParams {
+  search?: string
+  isActive?: boolean
+}
+
+export interface CreateClientPayload {
+  name: string
+}
+
+export interface UpdateClientPayload {
+  name?: string
+  webhookUrl?: string
+  isActive?: boolean
+}
+
 export const useClientService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/clients'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
-
-  const getClients = async (params?: { search?: string; isActive?: boolean }) => {
-    return await $fetch(`${apiBase}/clients`, {
-      method: 'GET',
+  const getClients = (params?: ClientQueryParams) =>
+    $logisticsApi<ApiResponse<Client[]>>(endpoint, {
       params,
-      headers: getHeaders()
     })
-  }
 
-  const getClientById = async (id: number) => {
-    return await $fetch(`${apiBase}/clients/${id}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getClientById = (id: number) =>
+    $logisticsApi<ApiResponse<Client>>(`${endpoint}/${id}`)
 
-  const createClient = async (payload: { name: string }) => {
-    return await $fetch(`${apiBase}/clients`, {
+  const createClient = (payload: CreateClientPayload) =>
+    $logisticsApi<ApiResponse<Client>>(endpoint, {
       method: 'POST',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const updateClient = async (id: number, payload: { name?: string; webhookUrl?: string; isActive?: boolean }) => {
-    return await $fetch(`${apiBase}/clients/${id}`, {
+  const updateClient = (id: number, payload: UpdateClientPayload) =>
+    $logisticsApi<ApiResponse<Client>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const deleteClient = async (id: number) => {
-    return await $fetch(`${apiBase}/clients/${id}`, {
+  const deleteClient = (id: number) =>
+    $logisticsApi<ApiResponse<Client>>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
   return {
     getClients,
     getClientById,
     createClient,
     updateClient,
-    deleteClient
+    deleteClient,
   }
 }

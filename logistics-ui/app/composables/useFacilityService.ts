@@ -1,78 +1,62 @@
+export interface Facility {
+  id: number
+  code: string
+  name: string
+  type: string
+  address: string
+  longitude: number
+  latitude: number
+  parentId?: number | null
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface CreateFacilityPayload {
+  name: string
+  type: string
+  address: string
+  longitude: number
+  latitude: number
+  parentId?: number | null
+}
+
+export type UpdateFacilityPayload = Partial<CreateFacilityPayload>
+
 export const useFacilityService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/facilities'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getFacilities = () =>
+    $logisticsApi<ApiResponse<Facility[]>>(endpoint)
 
-  const getFacilities = async () => {
-    return await $fetch(`${apiBase}/facilities`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getFacilityById = (id: number) =>
+    $logisticsApi<ApiResponse<Facility>>(`${endpoint}/${id}`)
 
-  const getFacilityById = async (id: number) => {
-    return await $fetch(`${apiBase}/facilities/${id}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const createFacility = async (payload: {
-    name: string;
-    type: string;
-    address: string;
-    longitude: number;
-    latitude: number;
-    parentId?: number | null;
-  }) => {
-    return await $fetch(`${apiBase}/facilities`, {
+  const createFacility = (payload: CreateFacilityPayload) =>
+    $logisticsApi<ApiResponse<Facility>>(endpoint, {
       method: 'POST',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const updateFacility = async (id: number, payload: {
-    name?: string;
-    type?: string;
-    address?: string;
-    longitude?: number;
-    latitude?: number;
-    parentId?: number | null;
-  }) => {
-    return await $fetch(`${apiBase}/facilities/${id}`, {
+  const updateFacility = (id: number, payload: UpdateFacilityPayload) =>
+    $logisticsApi<ApiResponse<Facility>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const deleteFacility = async (id: number) => {
-    return await $fetch(`${apiBase}/facilities/${id}`, {
+  const deleteFacility = (id: number) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
-  const assignCourier = async (facilityId: number, userId: number) => {
-    return await $fetch(`${apiBase}/facilities/${facilityId}/assign-courier`, {
+  const assignCourier = (facilityId: number, userId: number) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/${facilityId}/assign-courier`, {
       method: 'PATCH',
       body: { userId },
-      headers: getHeaders()
     })
-  }
 
-  const getFacilityCouriers = async () => {
-    return await $fetch(`${apiBase}/facilities/couriers`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getFacilityCouriers = () =>
+    $logisticsApi<ApiResponse<any[]>>(`${endpoint}/couriers`)
 
   return {
     getFacilities,
@@ -81,6 +65,6 @@ export const useFacilityService = () => {
     updateFacility,
     deleteFacility,
     assignCourier,
-    getFacilityCouriers
+    getFacilityCouriers,
   }
 }

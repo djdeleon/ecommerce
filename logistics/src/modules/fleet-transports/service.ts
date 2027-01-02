@@ -18,8 +18,9 @@ import {
 import { generateParcelEventDescription } from '../parcels/state-machine.js'
 import { dispatchHandlers } from './strategies/registry.strategy.js'
 
-export async function indexFleetTransport(fastify: FastifyInstance) {
+export async function indexFleetTransport(fastify: FastifyInstance, facilityId: number) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
+    where: { facilityId },
     include: {
       facility: true,
       courier: { include: { user: true } },
@@ -90,26 +91,7 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
       : ft.manifest?.parcels || []
 
     return {
-      id: ft.id,
-      facilityId: ft.facilityId,
-      vehicleId: ft.vehicleId,
-      courierId: ft.courierId,
-      networkLegId: ft.networkLegId,
-      facilityName: ft.facility.name,
-      email: ft.courier?.user.email || '-',
-      courierName: ft.courier
-        ? `${ft.courier.user.firstName} ${ft.courier.user.lastName}`
-        : 'Unassigned',
-      vehicleDetail: ft.vehicle
-        ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})`
-        : 'Unassigned',
-      scheduledFor: ft.scheduledFor,
-      type: ft.scheduledFor,
-      scheduledTime: ft.scheduledTime,
-      manifestCodes: ft.manifest?.code,
-      manifestStatus: ft.manifest?.status,
-      deliveryCode: ft.delivery?.code,
-      deliveryStatus: ft.delivery?.status,
+      ...ft,
       parcels: targetParcels.map((p) => ({
         ...p,
         ...(isDelivery
@@ -134,25 +116,16 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
                     }
                   : null
             })
-      })),
-      containerBarcodes: ft.containerBarcodes || [],
-      route: ft.route || null
+      }))
     }
   })
 
   return formattedData
 }
 
-export async function courierTasks(
-  fastify: FastifyInstance,
-  courierId: number
-) {
+export async function courierTasks(fastify: FastifyInstance, courierId: number) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
-    where: {
-      courierId
-      // dispatchedAt: null,
-      // arrivedAt: null,
-    },
+    where: { courierId }, 
     include: {
       facility: true,
       courier: { include: { user: true } },
@@ -160,21 +133,59 @@ export async function courierTasks(
       manifest: {
         include: {
           parcels: {
-            include: { store: true }
+            include: { store: true, customer: true }
           }
         }
       },
       delivery: {
         include: {
           parcels: {
-            include: { store: true }
+            include: { store: true, customer: true }
           }
         }
       },
-      containerBarcodes: true
+      barcodes: true,
+      networkLeg: { include: { destinationFacility: true } }
     },
-    orderBy: { scheduledTime: 'asc' }
+    orderBy: { scheduledAt: 'desc' }
   })
+
+  // Fetch Destination Facility coordinates using PostGIS ST_X and ST_Y
+  const destinationFacilityIds = [
+    ...new Set(
+      fleetTransports
+        .map((ft) => ft.networkLeg?.destinationFacilityId)
+        .filter(Boolean)
+    )
+  ]
+
+  const destinationFacilityCoordsMap: Record<number, { lng: number; lat: number }> = {}
+
+  if (destinationFacilityIds.length > 0) {
+    const facilitiesRaw: any = await fastify.prisma.$queryRaw`
+      SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+      FROM facilities WHERE id = ANY(${destinationFacilityIds})
+    `.catch(() => [])
+
+    facilitiesRaw.forEach((f: any) => {
+      destinationFacilityCoordsMap[f.id] = { lng: f.lng, lat: f.lat }
+    })
+  }
+
+  // Fetch NetworkLeg GeoJSON routes using ST_AsGeoJSON
+  const networkLegIds = [...new Set(fleetTransports.map((ft) => ft.networkLegId).filter(Boolean))]
+  const networkLegRoutesMap: Record<number, any> = {}
+
+  if (networkLegIds.length > 0) {
+    const legsRaw: any = await fastify.prisma.$queryRaw`
+      SELECT id, ST_AsGeoJSON(route)::json as route_geojson 
+      FROM network_legs WHERE id = ANY(${networkLegIds})
+    `.catch(() => [])
+
+    legsRaw.forEach((l: any) => {
+      networkLegRoutesMap[l.id] = l.route_geojson
+    })
+  }
 
   const allStoreIds = [
     ...new Set(
@@ -184,18 +195,35 @@ export async function courierTasks(
     )
   ]
   const storeCoordsMap: Record<number, { lng: number; lat: number }> = {}
-
   if (allStoreIds.length > 0) {
     const storesRaw: any = await fastify.prisma.$queryRaw`
-          SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
-          FROM stores WHERE id = ANY(${allStoreIds})
-        `.catch(() => [])
-
+      SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+      FROM stores WHERE id = ANY(${allStoreIds})
+    `.catch(() => [])
     storesRaw.forEach((s: any) => {
       storeCoordsMap[s.id] = { lng: s.lng, lat: s.lat }
     })
   }
+  const allCustomerIds = [
+    ...new Set(
+      fleetTransports.flatMap(
+        (ft) =>
+          ft.manifest?.parcels.map((p) => p.customerId).filter(Boolean) || []
+      )
+    )
+  ]
+  const customerCoordsMap: Record<number, { lng: number; lat: number }> = {}
+  if (allCustomerIds.length > 0) {
+    const customersRaw: any = await fastify.prisma.$queryRaw`
+      SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+      FROM customers WHERE id = ANY(${allCustomerIds})
+    `.catch(() => [])
+    customersRaw.forEach((c: any) => {
+      customerCoordsMap[c.id] = { lng: c.lng, lat: c.lat }
+    })
+  }
 
+  // Fetch Delivery Recipient Location coordinates using PostGIS ST_X and ST_Y
   const allDeliveryParcelIds = [
     ...new Set(
       fleetTransports.flatMap(
@@ -203,27 +231,101 @@ export async function courierTasks(
       )
     )
   ]
-  const customerCoordsMap: Record<number, { lng: number; lat: number }> = {}
-
+  const recipientCoordsMap: Record<number, { lng: number; lat: number }> = {}
   if (allDeliveryParcelIds.length > 0) {
-    const customersRaw: any = await fastify.prisma.$queryRaw`
-          SELECT id, ST_X(customer_location::geometry) as lng, ST_Y(customer_location::geometry) as lat 
-          FROM parcels WHERE id = ANY(${allDeliveryParcelIds})
-        `.catch(() => [])
-
-    customersRaw.forEach((c: any) => {
-      customerCoordsMap[c.id] = { lng: c.lng, lat: c.lat }
+    const recipientsRaw: any = await fastify.prisma.$queryRaw`
+      SELECT id, ST_X(recipient_location::geometry) as lng, ST_Y(recipient_location::geometry) as lat 
+      FROM parcels WHERE id = ANY(${allDeliveryParcelIds})
+    `.catch(() => [])
+    recipientsRaw.forEach((r: any) => {
+      recipientCoordsMap[r.id] = { lng: r.lng, lat: r.lat }
     })
   }
 
   const formattedData = fleetTransports.map((ft) => {
-    const isDelivery = ft.scheduledFor === 'Delivery'
-    const targetParcels = isDelivery
-      ? ft.delivery?.parcels || []
-      : ft.manifest?.parcels || []
+    const formattedManifest = ft.manifest
+      ? {
+          ...ft.manifest,
+          parcels: ft.manifest.parcels.map((p: any) => ({
+            ...p,
+            store:
+              p.storeId && storeCoordsMap[p.storeId]
+                ? {
+                    ...p.store,
+                    location: {
+                      coordinates: [
+                        storeCoordsMap[p.storeId].lng,
+                        storeCoordsMap[p.storeId].lat
+                      ]
+                    }
+                  }
+                : null,
+            customer:
+              p.customerId && customerCoordsMap[p.customerId]
+                ? {
+                    ...p.customer,
+                    location: {
+                      coordinates: [
+                        customerCoordsMap[p.customerId].lng,
+                        customerCoordsMap[p.customerId].lat
+                      ]
+                    }
+                  }
+                : null
+          }))
+        }
+      : null
+
+    const destId = ft.networkLeg?.destinationFacilityId
+    const formattedDestinationFacility = ft.networkLeg?.destinationFacility
+      ? {
+          ...ft.networkLeg.destinationFacility,
+          location:
+            destId && destinationFacilityCoordsMap[destId]
+              ? {
+                  type: 'Point',
+                  coordinates: [
+                    destinationFacilityCoordsMap[destId].lng,
+                    destinationFacilityCoordsMap[destId].lat
+                  ]
+                }
+              : null
+        }
+      : null
+
+    const formattedNetworkLeg = ft.networkLeg
+      ? {
+          ...ft.networkLeg,
+          destinationFacility: formattedDestinationFacility,
+          route: ft.networkLegId && networkLegRoutesMap[ft.networkLegId] ? networkLegRoutesMap[ft.networkLegId] : null
+        }
+      : null
+
+    const formattedDelivery = ft.delivery
+      ? {
+          ...ft.delivery,
+          parcels: ft.delivery.parcels.map((p: any) => ({
+            ...p,
+            recipientLocation:
+              recipientCoordsMap[p.id]
+                ? {
+                    type: 'Point',
+                    coordinates: [
+                      recipientCoordsMap[p.id].lng,
+                      recipientCoordsMap[p.id].lat
+                    ]
+                  }
+                : null
+          }))
+        }
+      : null
 
     return {
-      id: ft.id,
+      ...ft,
+      manifest: formattedManifest,
+      delivery: formattedDelivery,
+      networkLeg: formattedNetworkLeg,
+      route: formattedNetworkLeg?.route || ft.route, // Make route accessible directly on ft for linehauls
       facilityName: ft.facility.name,
       email: ft.courier?.user.email || '-',
       courierName: ft.courier
@@ -231,41 +333,7 @@ export async function courierTasks(
         : 'Unassigned',
       vehicleDetail: ft.vehicle
         ? `${ft.vehicle.vehicleProfile.modelName} (${ft.vehicle.plateNumber})`
-        : 'Unassigned',
-      scheduledFor: ft.scheduledFor,
-      type: ft.scheduledFor,
-      scheduledTime: ft.scheduledTime,
-      manifestCodes: ft.manifest?.code,
-      manifestStatus: ft.manifest?.status,
-      deliveryCode: ft.delivery?.code,
-      deliveryStatus: ft.delivery?.status,
-      parcels: targetParcels.map((p) => ({
-        ...p,
-        ...(isDelivery
-          ? {
-              customerLocation: {
-                coordinates: customerCoordsMap[p.id]
-                  ? [customerCoordsMap[p.id].lng, customerCoordsMap[p.id].lat]
-                  : null
-              }
-            }
-          : {
-              store:
-                p.storeId && storeCoordsMap[p.storeId]
-                  ? {
-                      ...p.store,
-                      location: {
-                        coordinates: [
-                          storeCoordsMap[p.storeId].lng,
-                          storeCoordsMap[p.storeId].lat
-                        ]
-                      }
-                    }
-                  : null
-            })
-      })),
-      containerBarcodes: ft.containerBarcodes || [],
-      route: ft.route || null
+        : 'Unassigned'
     }
   })
 
@@ -475,7 +543,7 @@ export async function dispatchFleetTransport(
     fleetTransport.barcodes.length === 0
   ) {
     throw Error(
-      'Cannot dispatch as there is no loaded master bags for this tranport.'
+      'Cannot dispatch as there is no loaded container barcodes for this tranport.'
     )
   }
 
@@ -541,7 +609,7 @@ export async function arriveFleetTransport(
       manifest: { include: { parcels: true } },
       linehaul: { include: { parcels: true } },
       facility: true,
-      networkLeg: true
+      networkLeg: { include: { destinationFacility: true } }
     }
   })
 
@@ -557,6 +625,15 @@ export async function arriveFleetTransport(
       where: { id },
       data: { arrivedAt: new Date() }
     })
+
+    if (fleetTransport.linehaul) {
+      await tx.linehaul.update({
+        where: { fleetTransportId: fleetTransport.id},
+        data: {
+          status: LinehaulStatus.Completed
+        }
+      })
+    }
 
     for (const parcel of fleetTransport.linehaul?.parcels || []) {
       const targetFacilityId = fleetTransport.networkLeg?.destinationFacilityId
@@ -575,6 +652,15 @@ export async function arriveFleetTransport(
           status: targetStatus
         }
       })
+
+      if (targetStatus === ParcelStatus.ArrivedAtDestinationHub) {
+        await tx.parcel.update({
+          where: { id: parcel.id },
+          data: {
+            currentSectorId: parcel.destinationSectorId
+          }
+        })
+      }
     }
 
     return await tx.fleetTransport.findUniqueOrThrow({
@@ -604,6 +690,17 @@ export async function returnFleetTransport(
       facility: true
     }
   })
+
+  if (
+    fleetTransport.scheduledFor === FleetTransportType.Manifest &&
+    fleetTransport.manifest?.status === ManifestStatus.Accumulating
+  ) {
+    throw {
+      statusCode: 400,
+      message:
+        "Cannot mark Fleet Transport run as returned if it hasn't completed the manifestion yet."
+    }
+  }
 
   if (
     fleetTransport.scheduledFor === FleetTransportType.Manifest &&
@@ -705,11 +802,13 @@ export async function offloadFleetTransport(
   const fleetTransport = await fastify.prisma.fleetTransport.findUniqueOrThrow({
     where: { id },
     include: {
+      facility: true,
       vehicle: true,
       courier: true,
       manifest: { include: { parcels: true } },
       linehaul: { include: { parcels: true } },
-      facility: true
+      barcodes: true,
+      networkLeg: { include: { destinationFacility: true } }
     }
   })
 
@@ -733,6 +832,13 @@ export async function offloadFleetTransport(
           linehaul: { update: { status: LinehaulStatus.Completed } }
         }
       })
+
+      for (const barcode of fleetTransport.barcodes) {
+        await tx.containerBarcode.update({
+          where: { id: barcode.id },
+          data: { status: ContainerStatus.Delivered }
+        })
+      }
     } else if (fleetTransport.manifest) {
       await tx.fleetTransport.update({
         where: { id },
@@ -790,6 +896,55 @@ export async function offloadFleetTransport(
           courierId: fleetTransport.courierId,
           status: CourierStatus.Available
         }
+      })
+    }
+
+    if (
+      fleetTransport.scheduledFor === FleetTransportType.Linehaul &&
+      fleetTransport.networkLeg
+    ) {
+      const originFacilityId = fleetTransport.facilityId
+      const destinationFacilityId = fleetTransport.networkLeg.destinationFacilityId
+
+      const destFacLoc: any = await tx.$queryRaw`
+        SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+        FROM facilities WHERE id = ${destinationFacilityId}
+      `.catch(() => [])
+
+      const origFacLoc: any = await tx.$queryRaw`
+        SELECT ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+        FROM facilities WHERE id = ${originFacilityId}
+      `.catch(() => [])
+
+      const destLng = destFacLoc[0]?.lng
+      const destLat = destFacLoc[0]?.lat
+      const origLng = origFacLoc[0]?.lng
+      const origLat = origFacLoc[0]?.lat
+
+      let osrmReturnRouteData = null
+
+      if (destLng && destLat && origLng && origLat) {
+        try {
+          const osrmRes: any = await fetch(
+            `https://router.project-osrm.org/route/v1/driving/${destLng},${destLat};${origLng},${origLat}?overview=full&geometries=geojson`
+          ).then((res) => res.json())
+
+          if (osrmRes.routes && osrmRes.routes.length > 0) {
+            osrmReturnRouteData = osrmRes.routes[0].geometry
+          }
+        } catch (err) {
+          console.warn('OSRM Return Route calculation failed:', err)
+        }
+      }
+
+      await storeFleetTransport(tx, {
+        facilityId: fleetTransport.facilityId,
+        courierId: fleetTransport.courierId,
+        vehicleId: fleetTransport.vehicleId,
+        networkLegId: null,
+        route: osrmReturnRouteData,
+        scheduledTime: new Date(),
+        scheduledFor: FleetTransportType.Backhaul
       })
     }
 

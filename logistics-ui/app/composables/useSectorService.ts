@@ -1,72 +1,67 @@
-export const useSectorService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const { userToken } = useAuthService()
+export interface GeoJsonPolygon {
+  type: 'Polygon'
+  coordinates: number[][][]
+}
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+export interface Sector {
+  id: number
+  code: string
+  localBranchId: number
+  zone: GeoJsonPolygon
+  barangayIds?: string[]
+  createdAt?: string
+  updatedAt?: string
+}
 
-  const getSectors = async (params?: { localBranchId?: string | number }) => {
-    return await $fetch(`${apiBase}/sectors`, {
-      method: 'GET',
+export interface SectorQueryParams {
+  localBranchId?: string | number
+}
+
+export interface CreateSectorPayload {
+  code: string
+  localBranchId: number
+  zone: GeoJsonPolygon
+  barangayIds?: string[]
+}
+
+export type UpdateSectorPayload = Partial<CreateSectorPayload>
+
+export const useSectorsService = () => {
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/sectors'
+
+  const getSectors = (params?: SectorQueryParams) =>
+    $logisticsApi<ApiResponse<Sector[]>>(endpoint, {
       params,
-      headers: getHeaders()
     })
-  }
 
-  const getSectorById = async (id: number) => {
-    return await $fetch(`${apiBase}/sectors/${id}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getSectorById = (id: number) =>
+    $logisticsApi<ApiResponse<Sector>>(`${endpoint}/${id}`)
 
-  const createSector = async (payload: {
-    code: string
-    localBranchId: number
-    zone: {
-      type: "Polygon"
-      coordinates: number[][][]
-    }
-    barangayIds?: string[]
-  }) => {
-    return await $fetch(`${apiBase}/sectors`, {
+  const createSector = (payload: CreateSectorPayload) =>
+    $logisticsApi<ApiResponse<Sector>>(endpoint, {
       method: 'POST',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const updateSector = async (id: number, payload: {
-    code?: string
-    localBranchId?: number
-    zone?: {
-      type: "Polygon"
-      coordinates: number[][][]
-    }
-    barangayIds?: string[]
-  }) => {
-    return await $fetch(`${apiBase}/sectors/${id}`, {
+  const updateSector = (id: number, payload: UpdateSectorPayload) =>
+    $logisticsApi<ApiResponse<Sector>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const deleteSector = async (id: number) => {
-    return await $fetch(`${apiBase}/sectors/${id}`, {
+  const deleteSector = (id: number) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
   return {
     getSectors,
     getSectorById,
     createSector,
     updateSector,
-    deleteSector
+    deleteSector,
   }
 }
+
+export const useSectorService = useSectorsService

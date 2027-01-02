@@ -63,6 +63,7 @@ enum PhysicalVehicleStatus {
 enum FleetTransportType {
   Manifest     @map("manifest")
   Linehaul     @map("linehaul")
+  Backhaul     @map("backhaul")
   Delivery     @map("delivery")
 }
 
@@ -77,6 +78,13 @@ enum LinehaulStatus {
   Scheduled    @map("scheduled")
   InTransit    @map("in_transit")
   Completed    @map("completed")
+  Cancelled    @map("cancelled")
+}
+
+enum BackhaulStatus {
+  Scheduled    @map("scheduled")
+  InTransit    @map("in_transit")
+  Returned     @map("returned")
   Cancelled    @map("cancelled")
 }
 
@@ -596,6 +604,7 @@ model Delivery {
   totalVolumeCbm         Float                @default(0.00) @map("total_volume_cbm")
   totalDeclaredValue     Decimal              @default(0.00) @db.Decimal(10, 2) @map("total_declared_value")
   totalParcels           Int                  @default(0) @map("total_parcels")
+  totalRemainingParcels  Int                  @default(0) @map("total_remaning_parcels")
 
   createdAt              DateTime             @default(now()) @map("created_at")
   updatedAt              DateTime             @updatedAt @map("updated_at")

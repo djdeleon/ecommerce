@@ -132,14 +132,12 @@ describe('Mid Mile Phase', () => {
         scheduledTime: new Date().toISOString(),
         containerBarcodeIds: [containerBarcode.id]
       }
-
       const linehaulStoreResponse = await app.inject({
         method: 'POST',
         url: linehauls.store,
         headers,
         body: linehaulStorePayload
       })
-
       const linehaulStoreBody = linehaulStoreResponse.json()
       console.log({ linehaulStoreBody })
 

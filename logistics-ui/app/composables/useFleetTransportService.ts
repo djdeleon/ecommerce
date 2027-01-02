@@ -1,118 +1,124 @@
+export type FleetTransportPurpose = 'Manifest' | 'Linehaul' | 'Backhaul' | 'Delivery'
+
+export interface FleetTransport {
+  id: number
+  courierId?: number | null
+  vehicleId: number
+  networkLegId?: number | null
+  scheduledFor?: FleetTransportPurpose
+  scheduledTime: string
+  status?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface CreateFleetTransportPayload {
+  courierId?: number | null
+  vehicleId: number
+  networkLegId?: number | null
+  scheduledFor?: FleetTransportPurpose
+  scheduledTime: string
+  containerBarcodeIds?: number[]
+}
+
+export interface UpdateFleetTransportPayload {
+  courierId?: number | null
+  vehicleId?: number
+  networkLegId?: number | null
+  scheduledTime?: string
+  scheduledFor?: FleetTransportPurpose
+}
+
+export interface StoreTelemetryPayload {
+  longitude: number
+  latitude: number
+  speed?: number
+  heading?: number
+}
+
 export const useFleetTransportService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/fleet-transports'
 
-  const getHeaders = () => ({
-    ...(userToken.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getFleetTransports = () =>
+    $logisticsApi<ApiResponse<FleetTransport[]>>(endpoint)
 
-  const getFleetTransports = async () => {
-    return await $fetch(`${apiBase}/fleet-transports`, {
-      method: 'GET',
-      headers: getHeaders()
+  const getFleetTransportCreateOptions = (facilityId?: number) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/create`, {
+      params: facilityId ? { facilityId } : undefined,
     })
-  }
 
-  const getFleetTransportById = async (id: number) => {
-    return await $fetch(`${apiBase}/fleet-transports/${id}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getCourierTasks = () =>
+    $logisticsApi<ApiResponse<any[]>>(`${endpoint}/tasks`)
 
-  const getCourierTasks = async () => {
-    return await $fetch(`${apiBase}/fleet-transports/tasks`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getFacilitySchedules = () =>
+    $logisticsApi<ApiResponse<any[]>>(`${endpoint}/schedules`)
 
-  const getFacilitySchedules = async () => {
-    return await $fetch(`${apiBase}/fleet-transports/schedules`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const getCreateData = async (query: string = '') => {
-    return await $fetch(`${apiBase}/fleet-transports/create${query}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const createFleetTransport = async (payload: any) => {
-    return await $fetch(`${apiBase}/fleet-transports`, {
+  const createFleetTransport = (payload: CreateFleetTransportPayload) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(endpoint, {
       method: 'POST',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const updateFleetTransport = async (id: number, payload: any) => {
-    return await $fetch(`${apiBase}/fleet-transports/${id}`, {
+  const getFleetTransportById = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}`)
+
+  const updateFleetTransport = (id: number, payload: UpdateFleetTransportPayload) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders()
     })
-  }
 
-  const deleteFleetTransport = async (id: number) => {
-    return await $fetch(`${apiBase}/fleet-transports/${id}`, {
+  const deleteFleetTransport = (id: number) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
-  const departSchedule = async (id: number) => {
-    return await $fetch(`${apiBase}/fleet-transports/${id}/depart`, {
-      method: 'POST',
-      headers: getHeaders()
-    })
-  }
-
-  const dispatchSchedule = async (id: number) => {
-    return await $fetch(`${apiBase}/fleet-transports/${id}/dispatch`, {
+  const departFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/depart`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const arriveSchedule = async (id: number) => {
-    return await $fetch(`${apiBase}/fleet-transports/${id}/arrive`, {
+  const dispatchFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/dispatch`, {
       method: 'PATCH',
-      headers: getHeaders()
     })
-  }
 
-  const storeTelemetry = async (id: number, longitude: number, latitude: number) => {
-    return await $fetch(`${apiBase}/fleet-transports/${id}/telemetry`, {
+  const arriveFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/arrive`, {
+      method: 'PATCH',
+    })
+
+  const returnFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/return`, {
+      method: 'PATCH',
+    })
+
+  const offloadFleetTransport = (id: number) =>
+    $logisticsApi<ApiResponse<FleetTransport>>(`${endpoint}/${id}/offload`, {
+      method: 'PATCH',
+    })
+
+  const storeTelemetry = (id: number, payload: StoreTelemetryPayload) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/${id}/telemetry`, {
       method: 'POST',
-      body: {
-        longitude,
-        latitude,
-        speed: 40,
-        heading: 90
-      },
-      headers: getHeaders()
+      body: payload,
     })
-  }
 
-  return { 
-    getFleetTransports, 
+  return {
+    getFleetTransports,
+    getFleetTransportCreateOptions,
+    getCourierTasks,
+    getFacilitySchedules,
+    createFleetTransport,
     getFleetTransportById,
-    getCourierTasks, 
-    getFacilitySchedules, 
-    getCreateData, 
-    createFleetTransport, 
-    updateFleetTransport, 
+    updateFleetTransport,
     deleteFleetTransport,
-    departSchedule, 
-    dispatchSchedule,
-    arriveSchedule,
-    storeTelemetry 
+    departFleetTransport,
+    dispatchFleetTransport,
+    arriveFleetTransport,
+    returnFleetTransport,
+    offloadFleetTransport,
+    storeTelemetry,
   }
 }

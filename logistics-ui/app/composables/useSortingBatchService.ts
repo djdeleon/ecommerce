@@ -1,3 +1,5 @@
+export type SortationBatchStatus = 'Scheduled' | 'Active' | 'Completed' | 'Cancelled'
+
 export interface SortationBatch {
   id: number
   code: string
@@ -5,7 +7,7 @@ export interface SortationBatch {
   endTime?: string
   cutOffTime: string
   facilityId: number
-  status: 'Scheduled' | 'Active' | 'Completed' | 'Cancelled'
+  status: SortationBatchStatus
   completedAt?: string
   facility?: any
   _count?: { masterBags: number; looseParcels: number }
@@ -14,69 +16,45 @@ export interface SortationBatch {
 }
 
 export const useSortingBatchService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
-  const { userToken } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/sorting-batches'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
+  const getSortingBatches = () =>
+    $logisticsApi<ApiResponse<SortationBatch[]>>(endpoint)
 
-  const getSortingBatches = async () => {
-    return await $fetch<{ message: string; data: SortationBatch[] }>(`${apiBase}/sorting-batches`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
+  const getSortingBatchById = (id: number | string) =>
+    $logisticsApi<ApiResponse<SortationBatch>>(`${endpoint}/${id}`)
 
-  const getSortingBatchById = async (id: number | string) => {
-    return await $fetch<{ message: string; data: SortationBatch }>(`${apiBase}/sorting-batches/${id}`, {
-      method: 'GET',
-      headers: getHeaders()
-    })
-  }
-
-  const createSortingBatch = async (payload: Partial<SortationBatch>) => {
-    return await $fetch<{ message: string; data: SortationBatch }>(`${apiBase}/sorting-batches`, {
+  const createSortingBatch = (payload: Partial<SortationBatch>) =>
+    $logisticsApi<ApiResponse<SortationBatch>>(endpoint, {
       method: 'POST',
-      headers: getHeaders(),
       body: payload,
     })
-  }
 
-  const updateSortingBatch = async (id: number | string, payload: Partial<SortationBatch>) => {
-    return await $fetch<{ message: string; data: SortationBatch }>(`${apiBase}/sorting-batches/${id}`, {
+  const updateSortingBatch = (id: number | string, payload: Partial<SortationBatch>) =>
+    $logisticsApi<ApiResponse<SortationBatch>>(`${endpoint}/${id}`, {
       method: 'PUT',
-      headers: getHeaders(),
       body: payload,
     })
-  }
 
-  const deleteSortingBatch = async (id: number | string) => {
-    return await $fetch<{ message: string }>(`${apiBase}/sorting-batches/${id}`, {
+  const deleteSortingBatch = (id: number | string) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders()
     })
-  }
 
-  const tunnelScan = async (trackingNumber: string) => {
-    return await $fetch(`${apiBase}/sorting-batches/${trackingNumber}/tunnel-scan`, {
+  const tunnelScan = (trackingNumber: string) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/${trackingNumber}/tunnel-scan`, {
       method: 'POST',
-      headers: getHeaders()
     })
-  }
 
-    const completeSortingBatch = async (sortingBatchId: number | string) => {
-    return await $fetch(`${apiBase}/sortation-batches/${sortingBatchId}`, {
+  const completeSortingBatch = (sortingBatchId: number | string) =>
+    $logisticsApi<ApiResponse<SortationBatch>>(`${endpoint}/${sortingBatchId}`, {
       method: 'PUT',
-      headers: getHeaders(),
       body: {
         status: 'Completed',
-        completedAt: new Date().toISOString()
+        completedAt: new Date().toISOString(),
       },
     })
-  }
 
   return {
     getSortingBatches,

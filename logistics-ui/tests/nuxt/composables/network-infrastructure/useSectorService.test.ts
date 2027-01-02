@@ -1,127 +1,169 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { useSectorService } from '~/composables/useSectorService'
-
-const { mockFetch } = vi.hoisted(() => ({
-  mockFetch: vi.fn(),
-}))
+import { registerEndpoint, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { readBody, getHeader, getQuery, setResponseStatus } from 'h3'
+import {
+  useSectorsService,
+  type Sector,
+  type CreateSectorPayload,
+} from '~/composables/useSectorService'
 
 const mockToken = ref<string | null>('mock-token')
 
-mockNuxtImport('$fetch', () => mockFetch)
 mockNuxtImport('useAuthService', () => () => ({
   userToken: mockToken,
 }))
 
-describe('useSectorService Composable', () => {
+const sampleSector: Sector = {
+  id: 1,
+  code: 'SEC-SJDM-MUZON',
+  localBranchId: 2,
+  zone: {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [121.035, 14.795],
+        [121.055, 14.795],
+        [121.055, 14.815],
+        [121.035, 14.815],
+        [121.035, 14.795],
+      ],
+    ],
+  },
+  barangayIds: ['031420015', '031420016'],
+  createdAt: '2026-12-30T08:00:00.000Z',
+  updatedAt: '2026-12-30T08:00:00.000Z',
+}
+
+describe('useSectorsService Composable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockToken.value = 'mock-token'
   })
 
-  test('getSectors sends GET request with auth header and params', async () => {
-    mockFetch.mockResolvedValue({ data: [] })
-    const { getSectors } = useSectorService()
-    await getSectors({ localBranchId: 1 })
+  test('getSectors sends GET request with Authorization header and optional localBranchId query', async () => {
+    let authHeader: string | undefined
+    let receivedQuery: Record<string, any> = {}
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/sectors'),
-      expect.objectContaining({
-        method: 'GET',
-        params: { localBranchId: 1 },
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
-  })
-
-  test('getSectorById sends GET request with specific ID', async () => {
-    mockFetch.mockResolvedValue({ data: { id: 42, code: 'R03-BUL-SJD-01' } })
-    const { getSectorById } = useSectorService()
-    await getSectorById(42)
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/sectors/42'),
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
-  })
-
-  test('createSector sends POST request with payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Success' })
-    const { createSector } = useSectorService()
-    const payload = {
-      code: 'R03-BUL-SJD-01',
-      localBranchId: 1,
-      zone: {
-        type: 'Polygon' as const,
-        coordinates: [[[120.98, 14.75], [120.99, 14.75], [120.99, 14.76], [120.98, 14.76], [120.98, 14.75]]]
+    const handler = vi.fn((event) => {
+      authHeader = getHeader(event, 'authorization')
+      receivedQuery = getQuery(event)
+      return {
+        message: 'Sectors retrieved successfully.',
+        data: [sampleSector],
       }
-    }
-    await createSector(payload)
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/sectors'),
-      expect.objectContaining({
-        method: 'POST',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    registerEndpoint('http://localhost:8001/api/v1/sectors', handler)
+
+    const { getSectors } = useSectorsService()
+    const res = await getSectors({ localBranchId: 2 })
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(authHeader).toBe('Bearer mock-token')
+    expect(receivedQuery).toEqual({ localBranchId: '2' })
+    expect(res.data).toEqual([sampleSector])
+  })
+
+  test('getSectorById sends GET request to /sectors/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Sector retrieved successfully.',
+      data: sampleSector,
+    }))
+
+    registerEndpoint('http://localhost:8001/api/v1/sectors/1', handler)
+
+    const { getSectorById } = useSectorsService()
+    const res = await getSectorById(1)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.data).toEqual(sampleSector)
+  })
+
+  test('createSector sends POST request with GeoJSON Polygon payload and returns 201', async () => {
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      setResponseStatus(event, 201)
+      return {
+        message: 'Sector created successfully.',
+        data: sampleSector,
+      }
+    })
+
+    registerEndpoint('http://localhost:8001/api/v1/sectors', {
+      method: 'POST',
+      handler,
+    })
+
+    const payload: CreateSectorPayload = {
+      code: 'SEC-SJDM-MUZON',
+      localBranchId: 2,
+      zone: sampleSector.zone,
+      barangayIds: ['031420015', '031420016'],
+    }
+
+    const { createSector } = useSectorsService()
+    const res = await createSector(payload)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual(payload)
+    expect(res.data.code).toBe('SEC-SJDM-MUZON')
   })
 
   test('updateSector sends PUT request with partial payload', async () => {
-    mockFetch.mockResolvedValue({ message: 'Updated' })
-    const { updateSector } = useSectorService()
-    const payload = { code: 'R03-BUL-SJD-02' }
-    await updateSector(42, payload)
+    let receivedBody: unknown
+    const handler = vi.fn(async (event) => {
+      receivedBody = await readBody(event)
+      return {
+        message: 'Sector updated successfully.',
+        data: { ...sampleSector, code: 'SEC-SJDM-NORTH' },
+      }
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/sectors/42'),
-      expect.objectContaining({
-        method: 'PUT',
-        body: payload,
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    registerEndpoint('http://localhost:8001/api/v1/sectors/1', {
+      method: 'PUT',
+      handler,
+    })
+
+    const { updateSector } = useSectorsService()
+    const res = await updateSector(1, {
+      code: 'SEC-SJDM-NORTH',
+      barangayIds: ['031420015'],
+    })
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(receivedBody).toEqual({
+      code: 'SEC-SJDM-NORTH',
+      barangayIds: ['031420015'],
+    })
+    expect(res.data.code).toBe('SEC-SJDM-NORTH')
   })
 
-  test('deleteSector sends DELETE request', async () => {
-    mockFetch.mockResolvedValue({ message: 'Deleted' })
-    const { deleteSector } = useSectorService()
-    await deleteSector(42)
+  test('deleteSector sends DELETE request to /sectors/:id', async () => {
+    const handler = vi.fn(() => ({
+      message: 'Sector deleted successfully.',
+    }))
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/sectors/42'),
-      expect.objectContaining({
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer mock-token' }
-      })
-    )
+    registerEndpoint('http://localhost:8001/api/v1/sectors/1', {
+      method: 'DELETE',
+      handler,
+    })
+
+    const { deleteSector } = useSectorsService()
+    const res = await deleteSector(1)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(res.message).toBe('Sector deleted successfully.')
   })
 
-  test('omits Authorization header if userToken is missing', async () => {
-    mockToken.value = null
-    mockFetch.mockResolvedValue({ data: [] })
-    
-    const { getSectors } = useSectorService()
-    await getSectors()
+  test('propagates API errors when request fails', async () => {
+    registerEndpoint('http://localhost:8001/api/v1/sectors/999', (event) => {
+      setResponseStatus(event, 404)
+      return { message: 'Sector not found.' }
+    })
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: {}
-      })
-    )
-  })
+    const { getSectorById } = useSectorsService()
 
-  test('handles API errors gracefully', async () => {
-    const errorResponse = { data: { error: 'Not Found' } }
-    mockFetch.mockRejectedValue(errorResponse)
-
-    const { getSectorById } = useSectorService()
-    
-    await expect(getSectorById(999)).rejects.toEqual(errorResponse)
+    await expect(getSectorById(999)).rejects.toThrow()
   })
 })

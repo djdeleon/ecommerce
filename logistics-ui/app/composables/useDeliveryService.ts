@@ -1,55 +1,102 @@
+export type DeliveryStatus = 'Scheduled' | 'Distributing' | 'Completed' | 'Cancelled'
+
+export interface Delivery {
+  id: number
+  sectorId: number
+  fleetTransportId: number
+  code: string
+  status: DeliveryStatus
+  totalWeightGrams: number
+  totalVolumeCbm: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateDeliveryPayload {
+  sectorId: number
+  courierId?: number
+  vehicleId: number
+  scheduledTime: string
+}
+
+export interface UpdateDeliveryPayload {
+  sectorId?: number
+  status?: DeliveryStatus
+  totalWeightGrams?: number
+  totalVolumeCbm?: number
+}
+
+export interface CancelDeliveryPayload {
+  reason?: string
+}
+
+export interface AllocateDeliveryPayload {
+  sectorId: number
+  vehicleId: number
+}
+
 export const useDeliveryService = () => {
-  const config = useRuntimeConfig()
-  const apiBase = config.public.logisticsApi || 'http://localhost:8001'
-  const { userToken, loadUser } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/deliveries'
 
-  loadUser()
+  const getDeliveries = () =>
+    $logisticsApi<ApiResponse<any>>(endpoint)
 
-  const getDeliveries = async () => {
-    return await $fetch(`${apiBase}/deliveries`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
-    })
-  }
+  const getDeliveryCreateOptions = () =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/create`)
 
-  const createDelivery = async (payload: any) => {
-    return await $fetch(`${apiBase}/deliveries`, {
+  const createDelivery = (payload: CreateDeliveryPayload) =>
+    $logisticsApi<ApiResponse<Delivery>>(endpoint, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      },
-      body: payload
+      body: payload,
     })
-  }
 
-  const dispatchDelivery = async (deliveryCode: string) => {
-    return await $fetch(`${apiBase}/deliveries/${deliveryCode}/dispatch`, {
+  const getDeliveryByCode = (code: string) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}`)
+
+  const updateDelivery = (code: string, payload: UpdateDeliveryPayload) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}`, {
+      method: 'PUT',
+      body: payload,
+    })
+
+  const deleteDelivery = (code: string) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${code}`, {
+      method: 'DELETE',
+    })
+
+  const distributeDelivery = (code: string) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}/distribute`, {
       method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
     })
-  }
 
-  const completedDelivery = async (deliveryCode: string) => {
-    return await $fetch(`${apiBase}/deliveries/${deliveryCode}/completed`, {
+  const completeDelivery = (code: string) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}/complete`, {
       method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
     })
-  }
 
-  const arrivedDelivery = async (deliveryCode: string) => {
-    return await $fetch(`${apiBase}/deliveries/${deliveryCode}/arrived`, {
+  const cancelDelivery = (code: string, payload?: CancelDeliveryPayload) =>
+    $logisticsApi<ApiResponse<Delivery>>(`${endpoint}/${code}/cancel`, {
       method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
+      body: payload,
     })
-  }
 
-  return { getDeliveries, createDelivery, dispatchDelivery, completedDelivery, arrivedDelivery }
+  const allocateDelivery = (payload: AllocateDeliveryPayload) =>
+    $logisticsApi<ApiResponse<any>>(`${endpoint}/allocate`, {
+      method: 'POST',
+      body: payload,
+    })
+
+  return {
+    getDeliveries,
+    getDeliveryCreateOptions,
+    createDelivery,
+    getDeliveryByCode,
+    updateDelivery,
+    deleteDelivery,
+    distributeDelivery,
+    completeDelivery,
+    cancelDelivery,
+    allocateDelivery,
+  }
 }

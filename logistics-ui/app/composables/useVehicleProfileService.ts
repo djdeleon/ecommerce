@@ -17,54 +17,43 @@ export interface VehicleProfilePayload {
   type?: string
 }
 
-export const useVehicleProfileService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
+export interface VehicleProfile extends VehicleProfilePayload {
+  id: number
+  createdAt?: string
+  updatedAt?: string
+}
 
-  const { userToken } = useAuthService()
+export const useVehicleProfilesService = () => {
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/vehicle-profiles'
 
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
-
-  const getVehicleProfiles = async (params?: GetVehicleProfilesParams) => {
-    return await $fetch(`${apiBase}/vehicle-profiles`, {
-      method: 'GET',
+  const getVehicleProfiles = (params?: GetVehicleProfilesParams) =>
+    $logisticsApi<ApiResponse<VehicleProfile[]>>(endpoint, {
       params,
-      headers: getHeaders(),
     })
-  }
 
-  const getVehicleProfileById = async (id: number | string) => {
-    return await $fetch(`${apiBase}/vehicle-profiles/${id}`, {
-      method: 'GET',
-      headers: getHeaders(),
-    })
-  }
+  const getVehicleProfileById = (id: number | string) =>
+    $logisticsApi<ApiResponse<VehicleProfile>>(`${endpoint}/${id}`)
 
-  const createVehicleProfile = async (payload: VehicleProfilePayload) => {
-    return await $fetch(`${apiBase}/vehicle-profiles`, {
+  const createVehicleProfile = (payload: VehicleProfilePayload) =>
+    $logisticsApi<ApiResponse<VehicleProfile>>(endpoint, {
       method: 'POST',
       body: payload,
-      headers: getHeaders(),
     })
-  }
 
-  const updateVehicleProfile = async (id: number | string, payload: Partial<VehicleProfilePayload>) => {
-    return await $fetch(`${apiBase}/vehicle-profiles/${id}`, {
+  const updateVehicleProfile = (
+    id: number | string,
+    payload: Partial<VehicleProfilePayload>
+  ) =>
+    $logisticsApi<ApiResponse<VehicleProfile>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders(),
     })
-  }
 
-  const deleteVehicleProfile = async (id: number | string) => {
-    return await $fetch(`${apiBase}/vehicle-profiles/${id}`, {
+  const deleteVehicleProfile = (id: number | string) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders(),
     })
-  }
 
   return {
     getVehicleProfiles,
@@ -74,3 +63,5 @@ export const useVehicleProfileService = () => {
     deleteVehicleProfile,
   }
 }
+
+export const useVehicleProfileService = useVehicleProfilesService

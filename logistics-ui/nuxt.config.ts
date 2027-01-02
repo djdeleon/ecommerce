@@ -13,10 +13,6 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-10-26',
   devtools: { enabled: true },
 
-  future: {
-    compatibilityVersion: 4,
-  },
-
   ssr: false,
 
   runtimeConfig: {
@@ -40,5 +36,11 @@ export default defineNuxtConfig({
         port: 3001,
       },
     },
+  },
+
+  watchers: {
+    chokidar: {
+      ignored: ['**/node_modules/**', '**/.nuxt/**', '**/.git/**']
+    }
   }
 })

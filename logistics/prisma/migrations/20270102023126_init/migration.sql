@@ -22,13 +22,16 @@ CREATE TYPE "VehicleType" AS ENUM ('van', 'truck', 'motorcycle');
 CREATE TYPE "PhysicalVehicleStatus" AS ENUM ('available', 'in_transit', 'maintenance');
 
 -- CreateEnum
-CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'linehaul', 'delivery');
+CREATE TYPE "FleetTransportType" AS ENUM ('manifest', 'linehaul', 'backhaul', 'delivery');
 
 -- CreateEnum
 CREATE TYPE "ManifestStatus" AS ENUM ('scheduled', 'accumulating', 'completed', 'cancelled');
 
 -- CreateEnum
 CREATE TYPE "LinehaulStatus" AS ENUM ('scheduled', 'in_transit', 'completed', 'cancelled');
+
+-- CreateEnum
+CREATE TYPE "BackhaulStatus" AS ENUM ('scheduled', 'in_transit', 'returned', 'cancelled');
 
 -- CreateEnum
 CREATE TYPE "DeliveryStatus" AS ENUM ('scheduled', 'distributing', 'completed', 'cancelled');
@@ -343,6 +346,7 @@ CREATE TABLE "deliveries" (
     "total_volume_cbm" DOUBLE PRECISION NOT NULL DEFAULT 0.00,
     "total_declared_value" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "total_parcels" INTEGER NOT NULL DEFAULT 0,
+    "total_remaning_parcels" INTEGER NOT NULL DEFAULT 0,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 

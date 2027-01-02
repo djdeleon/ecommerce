@@ -1,55 +1,68 @@
+export interface CreateManifestPayload {
+  sectorId: number
+  vehicleId: number
+  courierId?: number | null
+  scheduledTime: string
+  parcelIds: number[]
+}
+
+export interface UpdateManifestPayload {
+  status?: string
+  totalWeightGrams?: number
+  totalVolumeCbm?: number
+  totalDeclaredValue?: number
+  totalParcels?: number
+}
+
+export interface AllocateManifestPayload {
+  sectorId: number
+  vehicleId: number
+}
+
 export const useManifestService = () => {
-  const config = useRuntimeConfig()
-  const apiBase = config.public.logisticsApi || 'http://localhost:8001'
-  const { userToken, loadUser } = useAuthService()
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/manifests'
 
-  loadUser()
+  const getManifests = () => 
+    $logisticsApi(endpoint)
 
-  const getManifests = async () => {
-    return await $fetch(`${apiBase}/manifests`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
-    })
+  const getManifestCreateOptions = () => 
+    $logisticsApi(`${endpoint}/create`)
+
+  const createManifest = (payload: CreateManifestPayload) => 
+    $logisticsApi(endpoint, { method: 'POST', body: payload })
+
+  const getManifestByCode = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}`)
+
+  const updateManifest = (code: string, payload: UpdateManifestPayload) => 
+    $logisticsApi(`${endpoint}/${code}`, { method: 'PUT', body: payload })
+
+  const deleteManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}`, { method: 'DELETE' })
+
+  const accumulateManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}/accumulate`, { method: 'PATCH' })
+
+  const completeManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}/complete`, { method: 'PATCH' })
+
+  const cancelManifest = (code: string) => 
+    $logisticsApi(`${endpoint}/${code}/cancel`, { method: 'PATCH' })
+
+  const allocateManifest = (payload: AllocateManifestPayload) => 
+    $logisticsApi(`${endpoint}/allocate`, { method: 'POST', body: payload })
+
+  return {
+    getManifests,
+    getManifestCreateOptions,
+    createManifest,
+    getManifestByCode,
+    updateManifest,
+    deleteManifest,
+    accumulateManifest,
+    completeManifest,
+    cancelManifest,
+    allocateManifest
   }
-
-  const createManifest = async (payload: any) => {
-    return await $fetch(`${apiBase}/manifests`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      },
-      body: payload
-    })
-  }
-
-  const dispatchManifest = async (manifestCode: string) => {
-    return await $fetch(`${apiBase}/manifests/${manifestCode}/dispatch`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
-    })
-  }
-
-  const completeManifest = async (manifestCode: string) => {
-    return await $fetch(`${apiBase}/manifests/${manifestCode}/complete`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
-    })
-  }
-
-  const arriveManifest = async (manifestCode: string) => {
-    return await $fetch(`${apiBase}/manifests/${manifestCode}/arrive`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${userToken.value}`
-      }
-    })
-  }
-
-  return { getManifests, createManifest, dispatchManifest, completeManifest, arriveManifest }
 }

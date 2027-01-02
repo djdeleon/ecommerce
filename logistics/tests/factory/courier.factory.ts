@@ -18,7 +18,7 @@ export async function createCourier(
     status: CourierStatus.Available,
     firstName: 'Test User',
     lastName: 'Test Last Name',
-    ...overrides.userOverrides,
+    ...userOverrides,
     ...courierOverride
   }
 

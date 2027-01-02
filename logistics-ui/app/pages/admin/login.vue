@@ -1,6 +1,4 @@
 <script setup>
-// import * as z from 'zod'
-// import type { FormSubmitEvent, AuthFormField } from '@nuxt/ui'
 
 definePageMeta({
   layout: 'auth'
@@ -64,6 +62,8 @@ const handleAdminLogin = async (payload) => {
 
     if (user.role === 'Courier') {
       router.push('/courier')
+    } else if (user.role === 'Customer') {
+      router.push('/')
     } else if (user.role === 'Manager') {
       router.push('/manager/dashboard')
     } else {
@@ -79,13 +79,6 @@ const handleAdminLogin = async (payload) => {
     loading.value = false
   }
 }
-
-// const schema = z.object({
-//   email: z.email('Invalid email'),
-//   password: z.string('Password is required').min(8, 'Must be at least 8 characters')
-// })
-
-// type Schema = z.output<typeof schema>
 </script>
 
 <template>

@@ -188,8 +188,9 @@ export interface FacilitySectorParcelResult {
     location: object
   }
   sectors: Array<{
-    sectorId: number
-    sectorCode: string
+    id: number
+    code: string
+    zone: object
     parcels: Array<{
       id: number
       trackingNumber: string
@@ -219,8 +220,9 @@ export async function getFacilityWithSectorsAndParcels(
       COALESCE(
         json_agg(
           json_build_object(
-            'sectorId', s.id,
-            'sectorCode', s.code,
+            'id', s.id,
+            'code', s.code,
+            'zone', ST_AsGeoJSON(s.zone)::json,
             'parcels', COALESCE(
               (
                 SELECT json_agg(
@@ -239,6 +241,7 @@ export async function getFacilityWithSectorsAndParcels(
                   AND p.destination_sector_id = s.id
                   AND p.current_facility_id = f.id
                   AND p.destination_facility_id = f.id
+                  AND p.delivery_id IS null
                   AND p.status = 'offloaded'::parcel_status
               ),
               '[]'
@@ -266,7 +269,7 @@ export async function indexDeliveries(
     throw new Error(`Facility with ID ${facilityId} not found.`)
   }
 
-  const sectorIds = facility.sectors.map((s) => s.sectorId)
+  const sectorIds = facility.sectors.map((s) => s.id)
 
   const deliveries = await fastify.prisma.delivery.findMany({
     where: { sectorId: { in: sectorIds } }
@@ -293,7 +296,8 @@ export async function createDelivery(
         }
       },
       users: {
-        where: { assignedFacilityId: facilityId, role: UserRole.Courier }
+        where: { assignedFacilityId: facilityId, role: UserRole.Courier },
+        include: { courier: true }
       }
     }
   })
@@ -349,7 +353,8 @@ export async function storeDelivery(
         totalWeightGrams,
         totalVolumeCbm,
         totalDeclaredValue,
-        totalParcels
+        totalParcels,
+        totalRemainingParcels: totalParcels
       },
       include: { sector: true }
     })
@@ -385,22 +390,34 @@ export async function storeDelivery(
       lat: Number(facilityCoordinates[0]?.lat) || 14.5
     }
 
-    const storeIds = [
-      ...new Set(
-        parcels.map((p) => p.storeId).filter((id): id is number => Boolean(id))
-      )
-    ]
+    // const storeIds = [
+    //   ...new Set(
+    //     parcels.map((p) => p.storeId).filter((id): id is number => Boolean(id))
+    //   )
+    // ]
+
+    // let stops: CoordinatePoint[] = []
+    // if (storeIds.length > 0) {
+    //   const storesRaw: any = await tx.$queryRaw`
+    //         SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat
+    //         FROM stores WHERE id = ANY(${storeIds})
+    //       `.catch(() => [])
+
+    //   stops = storesRaw
+    //     .filter((s: any) => s.lng != null && s.lat != null)
+    //     .map((s: any) => ({ lng: Number(s.lng), lat: Number(s.lat) }))
+    // }
 
     let stops: CoordinatePoint[] = []
-    if (storeIds.length > 0) {
-      const storesRaw: any = await tx.$queryRaw`
-            SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat
-            FROM stores WHERE id = ANY(${storeIds})
+    if (parcels.length > 0) {
+      const parcelsRaw: any = await tx.$queryRaw`
+            SELECT id, ST_X(recipient_location::geometry) as lng, ST_Y(recipient_location::geometry) as lat
+            FROM parcels WHERE id = ANY(${parcelIds})
           `.catch(() => [])
 
-      stops = storesRaw
-        .filter((s: any) => s.lng != null && s.lat != null)
-        .map((s: any) => ({ lng: Number(s.lng), lat: Number(s.lat) }))
+      stops = parcelsRaw
+        .filter((p: any) => p.lng != null && p.lat != null)
+        .map((p: any) => ({ lng: Number(p.lng), lat: Number(p.lat) }))
     }
 
     return {
@@ -687,8 +704,13 @@ export async function distributeDelivery(
   return result
 }
 
-export async function completeDelivery(fastify: FastifyInstance, code: string) {
-  const delivery = await fastify.prisma.delivery.findUnique({
+export async function completeDelivery(
+  handler: Prisma.TransactionClient | FastifyInstance,
+  code: string
+) {
+  const db = 'prisma' in handler ? handler.prisma : handler
+
+  const delivery = await db.delivery.findUnique({
     where: { code },
     include: {
       fleetTransport: {
@@ -716,25 +738,7 @@ export async function completeDelivery(fastify: FastifyInstance, code: string) {
 
   assertDeliveryTransition(delivery.status, DeliveryStatus.Completed, code)
 
-  const totalParcels = await fastify.prisma.parcel.aggregate({
-    where: { deliveryId: delivery.id },
-    _count: { id: true }
-  })
-  const totalPickedUpParcels = await fastify.prisma.parcel.aggregate({
-    where: { deliveryId: delivery.id, status: ParcelStatus.Delivered },
-    _count: { id: true }
-  })
-  const remainingParcels =
-    totalParcels._count.id - totalPickedUpParcels._count.id
-  if (remainingParcels > 0) {
-    const error = new Error(
-      `Delivery cannot be completed. There are ${remainingParcels} parcels left...`
-    ) as Error & { statusCode: number }
-    error.statusCode = 400
-    throw error
-  }
-
-  const result = await fastify.prisma.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const updatedDelivery = await tx.delivery.update({
       where: { code },
       data: { status: DeliveryStatus.Completed },

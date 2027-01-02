@@ -1,8 +1,19 @@
 export type UserRole = 'Admin' | 'Manager' | 'Clerk' | 'Courier'
 
+export interface User {
+  id: number
+  firstName: string
+  lastName: string
+  email: string
+  role: UserRole
+  assignedFacilityId?: number | null
+  createdAt?: string
+  updatedAt?: string
+}
+
 export interface GetUsersParams {
   role?: UserRole
-  assignedFacilityId?: string
+  assignedFacilityId?: string | number
   search?: string
 }
 
@@ -14,53 +25,31 @@ export interface UpdateUserPayload {
   role?: UserRole
 }
 
-export const useUserService = () => {
-  const config = useRuntimeConfig()
-  const baseUrl = config.public.logisticsApi ?? 'http://localhost:8001'
-  const apiBase = `${baseUrl}/api/v1`
+export const useUsersService = () => {
+  const { $logisticsApi } = useNuxtApp()
+  const endpoint = '/users'
 
-  const { userToken } = useAuthService()
-
-  const getHeaders = () => ({
-    ...(userToken?.value ? { Authorization: `Bearer ${userToken.value}` } : {})
-  })
-
-  const fetchUsers = async (params?: GetUsersParams) => {
-    return await $fetch(`${apiBase}/users`, {
-      method: 'GET',
+  const fetchUsers = (params?: GetUsersParams) =>
+    $logisticsApi<ApiResponse<User[]>>(endpoint, {
       params,
-      headers: getHeaders(),
     })
-  }
 
-  const fetchRoles = async () => {
-    return await $fetch(`${apiBase}/users/roles`, {
-      method: 'GET',
-      headers: getHeaders(),
-    })
-  }
+  const fetchRoles = () =>
+    $logisticsApi<ApiResponse<UserRole[]>>(`${endpoint}/roles`)
 
-  const fetchUserById = async (id: number | string) => {
-    return await $fetch(`${apiBase}/users/${id}`, {
-      method: 'GET',
-      headers: getHeaders(),
-    })
-  }
+  const fetchUserById = (id: number | string) =>
+    $logisticsApi<ApiResponse<User>>(`${endpoint}/${id}`)
 
-  const updateUser = async (id: number | string, payload: UpdateUserPayload) => {
-    return await $fetch(`${apiBase}/users/${id}`, {
+  const updateUser = (id: number | string, payload: UpdateUserPayload) =>
+    $logisticsApi<ApiResponse<User>>(`${endpoint}/${id}`, {
       method: 'PUT',
       body: payload,
-      headers: getHeaders(),
     })
-  }
 
-  const deleteUser = async (id: number | string) => {
-    return await $fetch(`${apiBase}/users/${id}`, {
+  const deleteUser = (id: number | string) =>
+    $logisticsApi<{ message: string }>(`${endpoint}/${id}`, {
       method: 'DELETE',
-      headers: getHeaders(),
     })
-  }
 
   return {
     fetchUsers,
@@ -70,3 +59,6 @@ export const useUserService = () => {
     deleteUser,
   }
 }
+
+export const useUserService = useUsersService
+

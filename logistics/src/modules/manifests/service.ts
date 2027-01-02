@@ -483,21 +483,82 @@ export async function getFacilityWithSectorsAndParcels(
           json_build_object(
             'id', s.id,
             'code', s.code,
-            'parcels', COALESCE(
+            'zone', ST_AsGeoJSON(s.zone)::json,
+            'barangays', COALESCE(
               (
                 SELECT json_agg(
                   json_build_object(
-                    'id', p.id,
-                    'trackingNumber', p.tracking_number,
-                    'status', CASE p.status::text
-                      WHEN 'ready_for_pickup' THEN 'ReadyForPickup'
-                      ELSE p.status::text
-                    END,
-                    'location', ST_AsGeoJSON(p.recipient_location)::json
+                    'id', b.id,
+                    'name', b.name,
+                    'stores', COALESCE(
+                      (
+                        SELECT json_agg(
+                          json_build_object(
+                            'id', st.id,
+                            'name', st.name,
+                            'location', ST_AsGeoJSON(st.location)::json,
+                            'parcels', COALESCE(
+                              (
+                                SELECT json_agg(
+                                  json_build_object(
+                                    'id', p.id,
+                                    'trackingNumber', p.tracking_number,
+                                    'status', p.status::text,
+                                    'weightGrams', p.weight_grams,
+                                    'declaredValue', p.declared_value,
+                                    'originLocation', ST_AsGeoJSON(st.location)::json
+                                  )
+                                )
+                                FROM parcels p
+                                WHERE p.store_id = st.id
+                                  AND p.manifest_id IS null
+                                  AND p.status = 'ready_for_pickup'::parcel_status
+                              ),
+                              '[]'
+                            )
+                          )
+                        )
+                        FROM stores st
+                        WHERE st.barangay_id = b.id
+                      ),
+                      '[]'
+                    ),
+                    'customers', COALESCE(
+                      (
+                        SELECT json_agg(
+                          json_build_object(
+                            'id', c.id,
+                            'location', ST_AsGeoJSON(c.location)::json,
+                            'parcels', COALESCE(
+                              (
+                                SELECT json_agg(
+                                  json_build_object(
+                                    'id', p.id,
+                                    'trackingNumber', p.tracking_number,
+                                    'status', p.status::text,
+                                    'weightGrams', p.weight_grams,
+                                    'declaredValue', p.declared_value,
+                                    'originLocation', ST_AsGeoJSON(c.location)::json
+                                  )
+                                )
+                                FROM parcels p
+                                WHERE p.customer_id = c.id
+                                  AND p.manifest_id IS null
+                                  AND p.status = 'ready_for_pickup'::parcel_status
+                              ),
+                              '[]'
+                            )
+                          )
+                        )
+                        FROM customers c
+                        WHERE c.barangay_id = b.id
+                      ),
+                      '[]'
+                    )
                   )
                 )
-                FROM parcels p
-                WHERE p.origin_sector_id = s.id
+                FROM barangays b
+                WHERE b.sector_id = s.id
               ),
               '[]'
             )
@@ -551,7 +612,8 @@ export async function createManifest(
         }
       },
       users: {
-        where: { assignedFacilityId: facilityId, role: UserRole.Courier }
+        where: { assignedFacilityId: facilityId, role: UserRole.Courier },
+        include: { courier: true }
       }
     }
   })
@@ -603,7 +665,6 @@ export async function storeManifest(
         totalParcels: data.parcelIds.length
       }
     })
-
     await tx.manifestLog.create({
       data: {
         manifestId: manifest.id,
@@ -638,16 +699,40 @@ export async function storeManifest(
       )
     ]
 
-    let stops: CoordinatePoint[] = []
+    const customerIds = [
+      ...new Set(
+        updatedParcels
+          .map((p) => p.customerId)
+          .filter((id): id is number => Boolean(id))
+      )
+    ]
+
+    const stops: CoordinatePoint[] = []
+
     if (storeIds.length > 0) {
       const storesRaw: any = await tx.$queryRaw`
         SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
         FROM stores WHERE id = ANY(${storeIds})
       `.catch(() => [])
 
-      stops = storesRaw
+      const storeStops = storesRaw
         .filter((s: any) => s.lng != null && s.lat != null)
         .map((s: any) => ({ lng: Number(s.lng), lat: Number(s.lat) }))
+
+      stops.push(...storeStops)
+    }
+
+    if (customerIds.length > 0) {
+      const customersRaw: any = await tx.$queryRaw`
+        SELECT id, ST_X(location::geometry) as lng, ST_Y(location::geometry) as lat 
+        FROM customers WHERE id = ANY(${customerIds})
+      `.catch(() => [])
+
+      const customerStops = customersRaw
+        .filter((c: any) => c.lng != null && c.lat != null)
+        .map((c: any) => ({ lng: Number(c.lng), lat: Number(c.lat) }))
+
+      stops.push(...customerStops)
     }
 
     return {
@@ -888,7 +973,9 @@ export async function allocateManifest(
   return await fastify.prisma.$transaction(async (tx) => {
     const sectorParcels = await tx.sector.findUniqueOrThrow({
       where: { id: sectorId, facilityId },
-      include: { originParcels: true }
+      include: {
+        originParcels: { where: { status: ParcelStatus.ReadyForPickup } }
+      }
     })
     const { originParcels, ...sector } = sectorParcels
 

@@ -11,28 +11,7 @@ export const LoginSchema = {
       minLength: 6,
       description: 'Plaintext login credential'
     })
-  }),
-  response: {
-    200: Type.Object({
-      message: Type.String(),
-      data: Type.Object({
-        token: Type.String(),
-        user: Type.Object({
-          id: Type.Union([Type.String(), Type.Integer()]),
-          firstName: Type.String(),
-          lastName: Type.String(),
-          email: Type.String(),
-          role: Type.String(),
-          assignedFacilityId: Type.Optional(
-            Type.Union([Type.String(), Type.Integer(), Type.Null()])
-          )
-        })
-      })
-    }),
-    401: Type.Object({
-      error: Type.String()
-    })
-  }
+  })
 }
 
 export const RegisterSchema = {

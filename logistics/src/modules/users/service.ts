@@ -48,7 +48,8 @@ export async function registerUser(
 
 export async function loginUser(fastify: FastifyInstance, data: LoginBody) {
   const userRecord = await fastify.prisma.user.findUnique({
-    where: { email: data.email }
+    where: { email: data.email },
+    include: { customer: true }
   })
 
   if (!userRecord) {

@@ -17,7 +17,9 @@ import {
   departedFromOriginHubParcel,
   droppedAtOriginHubParcel,
   failedDeliveryParcel,
+  getParcelsByCustomerId,
   inCargoParcel,
+  looseParcels,
   offloadedParcel,
   outForDeliveryParcel,
   pickUpParcel,
@@ -28,12 +30,23 @@ import {
   CreateParcelBody,
   FailedDeliveryBody,
   ParcelBagParams,
+  ParcelCustomerIdParams,
   ParcelDeliveryParams,
   ParcelTrackingParams,
   RejectedBody
 } from '../dto/parcel.dto.js'
 
-export async function createParcelController(
+export async function looseParcelHandler(
+  request: FastifyRequest,
+  reply: FastifyReply
+) {
+  return reply.code(200).send({
+    message: 'Loose Parcels retrieved successfully.',
+    data: await looseParcels(reply.server, request.user.assignedFacilityId)
+  })
+}
+
+export async function createParcelHandler(
   req: FastifyRequest<{ Body: CreateParcelBody }>,
   rep: FastifyReply
 ) {
@@ -82,6 +95,16 @@ export async function createParcelController(
   return rep.code(201).send({
     message: 'Parcel created successfully.',
     data
+  })
+}
+
+export async function getParcelsByCustomerIdHandler(
+  req: FastifyRequest<{ Params: ParcelCustomerIdParams }>,
+  rep: FastifyReply
+) {
+  return rep.code(200).send({
+    message: 'Parcel marked as ready for pickup successfully.',
+    data: await getParcelsByCustomerId(req.server, req.params.customerId)
   })
 }
 
