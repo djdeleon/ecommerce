@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { CreateParcelCommand } from './parcel.commands.js'
-import { HandoffType, Manifest, Parcel, ParcelStatus } from '@prisma/client'
+import { Delivery, HandoffType, Manifest, Parcel, ParcelStatus } from '@prisma/client'
 import { generateTrackingNumbers } from '../../tracking-numbers/service.js'
 import { calculateRoutingPipeline } from '#modules/routing/service.js'
 import { generateSortingCode } from '#commons/utils/sorting-code.js'
@@ -9,6 +9,7 @@ import {
   generateParcelEventDescription
 } from '../state-machine.js'
 import { completeManifest } from '#modules/manifests/service.js'
+import { completeDelivery } from '#modules/deliveries/service.js'
 
 export async function looseParcels(
   fastify: FastifyInstance,
@@ -789,7 +790,16 @@ export async function deliverParcel(
 ) {
   const parcel = await fastify.prisma.parcel.findUniqueOrThrow({
     where: { trackingNumber },
-    include: { assignedCourier: true }
+    include: { 
+      assignedCourier: true,
+      delivery: {
+        include: {
+          fleetTransport: {
+            include: { courier: { include: { user: true } } }
+          }
+        }
+      } 
+    }
   })
 
   assertParcelTransition(
@@ -802,9 +812,17 @@ export async function deliverParcel(
     const updatedParcel = await tx.parcel.update({
       where: { id: parcel.id },
       data: {
-        status: ParcelStatus.Delivered
-      }
+        status: ParcelStatus.Delivered,
+        delivery: { 
+          update: {
+            totalRemainingParcels: { decrement: 1 }
+          }
+        }
+      },
+      include: { delivery: true }
     })
+
+    const delivery = updatedParcel.delivery
 
     await tx.parcelLog.create({
       data: {
@@ -818,7 +836,14 @@ export async function deliverParcel(
       }
     })
 
-    return updatedParcel
+    if (delivery && delivery.totalRemainingParcels <= 0) {
+      await completeDelivery(tx, delivery.code)
+    }
+
+    return await tx.parcel.findUniqueOrThrow({
+      where: { id: parcel.id },
+      include: { delivery: true }
+    })
   })
 }
 

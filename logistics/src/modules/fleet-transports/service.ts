@@ -18,8 +18,9 @@ import {
 import { generateParcelEventDescription } from '../parcels/state-machine.js'
 import { dispatchHandlers } from './strategies/registry.strategy.js'
 
-export async function indexFleetTransport(fastify: FastifyInstance) {
+export async function indexFleetTransport(fastify: FastifyInstance, facilityId: number) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
+    where: { facilityId },
     include: {
       facility: true,
       courier: { include: { user: true } },
@@ -122,8 +123,9 @@ export async function indexFleetTransport(fastify: FastifyInstance) {
   return formattedData
 }
 
-export async function courierTasks(fastify: FastifyInstance) {
+export async function courierTasks(fastify: FastifyInstance, courierId: number) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
+    where: { courierId }, 
     include: {
       facility: true,
       courier: { include: { user: true } },
@@ -221,6 +223,25 @@ export async function courierTasks(fastify: FastifyInstance) {
     })
   }
 
+  // Fetch Delivery Recipient Location coordinates using PostGIS ST_X and ST_Y
+  const allDeliveryParcelIds = [
+    ...new Set(
+      fleetTransports.flatMap(
+        (ft) => ft.delivery?.parcels.map((p) => p.id) || []
+      )
+    )
+  ]
+  const recipientCoordsMap: Record<number, { lng: number; lat: number }> = {}
+  if (allDeliveryParcelIds.length > 0) {
+    const recipientsRaw: any = await fastify.prisma.$queryRaw`
+      SELECT id, ST_X(recipient_location::geometry) as lng, ST_Y(recipient_location::geometry) as lat 
+      FROM parcels WHERE id = ANY(${allDeliveryParcelIds})
+    `.catch(() => [])
+    recipientsRaw.forEach((r: any) => {
+      recipientCoordsMap[r.id] = { lng: r.lng, lat: r.lat }
+    })
+  }
+
   const formattedData = fleetTransports.map((ft) => {
     const formattedManifest = ft.manifest
       ? {
@@ -280,9 +301,29 @@ export async function courierTasks(fastify: FastifyInstance) {
         }
       : null
 
+    const formattedDelivery = ft.delivery
+      ? {
+          ...ft.delivery,
+          parcels: ft.delivery.parcels.map((p: any) => ({
+            ...p,
+            recipientLocation:
+              recipientCoordsMap[p.id]
+                ? {
+                    type: 'Point',
+                    coordinates: [
+                      recipientCoordsMap[p.id].lng,
+                      recipientCoordsMap[p.id].lat
+                    ]
+                  }
+                : null
+          }))
+        }
+      : null
+
     return {
       ...ft,
       manifest: formattedManifest,
+      delivery: formattedDelivery,
       networkLeg: formattedNetworkLeg,
       route: formattedNetworkLeg?.route || ft.route, // Make route accessible directly on ft for linehauls
       facilityName: ft.facility.name,
@@ -295,8 +336,10 @@ export async function courierTasks(fastify: FastifyInstance) {
         : 'Unassigned'
     }
   })
+
   return formattedData
 }
+
 export async function schedules(fastify: FastifyInstance, facilityId: number) {
   const fleetTransports = await fastify.prisma.fleetTransport.findMany({
     where: {
@@ -609,6 +652,15 @@ export async function arriveFleetTransport(
           status: targetStatus
         }
       })
+
+      if (targetStatus === ParcelStatus.ArrivedAtDestinationHub) {
+        await tx.parcel.update({
+          where: { id: parcel.id },
+          data: {
+            currentSectorId: parcel.destinationSectorId
+          }
+        })
+      }
     }
 
     return await tx.fleetTransport.findUniqueOrThrow({

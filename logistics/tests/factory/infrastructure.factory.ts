@@ -169,12 +169,14 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
     UserRole.Admin,
     {
       assignedFacilityId: megaGateway.id,
-      email: 'admin-mnl@example.com'
+      email: 'admin-mnl@example.com',
+      firstName: 'Manila Admin'
     }
   )
   await createUser(fastify, UserRole.Manager, {
     assignedFacilityId: megaGateway.id,
-    email: 'manager-mnl@example.com'
+    email: 'manager-mnl@example.com',
+      firstName: 'Manila Manager'
   })
 
   await fastify.prisma.region.upsert({
@@ -205,10 +207,154 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
       type: 'Polygon',
       coordinates: [
         [
-          [120.997335, 14.618191],
-          [120.996161, 14.620762],
-          [120.993822, 14.622563],
-          [120.997335, 14.618191]
+          [
+            121.003065,
+            14.566065
+          ],
+          [
+            121.004828,
+            14.56771
+          ],
+          [
+            121.005806,
+            14.568654
+          ],
+          [
+            121.0113,
+            14.574118
+          ],
+          [
+            121.015376,
+            14.578191
+          ],
+          [
+            121.017098,
+            14.580265
+          ],
+          [
+            121.018722,
+            14.582796
+          ],
+          [
+            121.019646,
+            14.584085
+          ],
+          [
+            121.020269,
+            14.585572
+          ],
+          [
+            121.021564,
+            14.586329
+          ],
+          [
+            121.025343,
+            14.592421
+          ],
+          [
+            121.02617,
+            14.593998
+          ],
+          [
+            121.02425,
+            14.598322
+          ],
+          [
+            121.02234,
+            14.600302
+          ],
+          [
+            121.017493,
+            14.604426
+          ],
+          [
+            121.014486,
+            14.602498
+          ],
+          [
+            121.011698,
+            14.602246
+          ],
+          [
+            121.008834,
+            14.60203
+          ],
+          [
+            121.006141,
+            14.601777
+          ],
+          [
+            121.004459,
+            14.601604
+          ],
+          [
+            121.002695,
+            14.601396
+          ],
+          [
+            121.002017,
+            14.600439
+          ],
+          [
+            121.002157,
+            14.599609
+          ],
+          [
+            120.999536,
+            14.599373
+          ],
+          [
+            120.995592,
+            14.598071
+          ],
+          [
+            120.995015,
+            14.597077
+          ],
+          [
+            120.994682,
+            14.596664
+          ],
+          [
+            120.990947,
+            14.595168
+          ],
+          [
+            120.990443,
+            14.59362
+          ],
+          [
+            120.989766,
+            14.593285
+          ],
+          [
+            120.989598,
+            14.591351
+          ],
+          [
+            120.988089,
+            14.589873
+          ],
+          [
+            120.991716,
+            14.587114
+          ],
+          [
+            120.992454,
+            14.585397
+          ],
+          [
+            120.995951,
+            14.575966
+          ],
+          [
+            120.997767,
+            14.575848
+          ],
+          [
+            121.003065,
+            14.566065
+          ]
         ]
       ]
     },
@@ -258,7 +404,8 @@ export async function megaGatewayFacility(fastify: FastifyInstance) {
         assignedFacilityId: megaGateway.id,
         email: `crr-mnl-van${i}@example.com`
       },
-      currentFacilityId: megaGateway.id
+      currentFacilityId: megaGateway.id,
+      firstName: `Courier MNL Van ${i}`,
     })
   }
 
@@ -378,12 +525,14 @@ export async function localBranchFacility(
     UserRole.Admin,
     {
       assignedFacilityId: localBranch.id,
-      email: 'admin-mar@example.com'
+      email: 'admin-mar@example.com',
+      firstName: 'Marikina Admin'
     }
   )
   await createUser(fastify, UserRole.Manager, {
     assignedFacilityId: localBranch.id,
-    email: 'manager-mar@example.com'
+    email: 'manager-mar@example.com',
+    firstName: 'Marikina Manager'
   })
 
   await fastify.prisma.region.upsert({

@@ -665,7 +665,6 @@ export async function storeManifest(
         totalParcels: data.parcelIds.length
       }
     })
-
     await tx.manifestLog.create({
       data: {
         manifestId: manifest.id,

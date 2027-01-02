@@ -152,15 +152,8 @@ async function handleHandheldReceive(parcel: any) {
       </div>
 
       <!-- Show Conveyor Simulation for Hubs, or Handheld Terminal Badge for Local Branch -->
-      <UButton 
-        v-if="!isLocalBranch" 
-        color="primary" 
-        size="lg" 
-        icon="i-lucide-play-circle" 
-        :loading="isSorting"
-        :disabled="parcelsList.length === 0" 
-        @click="startSortingSimulation"
-      >
+      <UButton v-if="!isLocalBranch" color="primary" size="lg" icon="i-lucide-play-circle" :loading="isSorting"
+        :disabled="parcelsList.length === 0" @click="startSortingSimulation">
         Simulate Sorting Conveyor
       </UButton>
       <UBadge v-else color="success" variant="subtle" size="lg" icon="i-lucide-smartphone">
@@ -182,16 +175,20 @@ async function handleHandheldReceive(parcel: any) {
       <UProgress :value="sortProgress" color="primary" />
 
       <div class="grid grid-cols-4 gap-4 pt-2 text-center text-xs">
-        <div :class="['p-3 rounded-xl border', currentStep >= 1 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
+        <div
+          :class="['p-3 rounded-xl border', currentStep >= 1 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
           1. Feeding Belt
         </div>
-        <div :class="['p-3 rounded-xl border', currentStep >= 2 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
+        <div
+          :class="['p-3 rounded-xl border', currentStep >= 2 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
           2. Laser Audit (W & Dims)
         </div>
-        <div :class="['p-3 rounded-xl border', currentStep >= 3 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
+        <div
+          :class="['p-3 rounded-xl border', currentStep >= 3 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
           3. Barcode Tunnel Scan
         </div>
-        <div :class="['p-3 rounded-xl border', currentStep >= 4 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
+        <div
+          :class="['p-3 rounded-xl border', currentStep >= 4 ? 'bg-primary/20 border-primary text-white font-bold' : 'bg-gray-800 border-gray-700 text-gray-500']">
           4. Chute & Master Bag
         </div>
       </div>
@@ -214,7 +211,9 @@ async function handleHandheldReceive(parcel: any) {
       <div v-else-if="parcelsList.length === 0"
         class="text-center py-12 text-gray-500 border border-dashed border-gray-800 rounded-xl">
         <UIcon name="i-lucide-package-check" class="w-10 h-10 mx-auto mb-2 opacity-30" />
-        <p>{{ isLocalBranch ? 'No incoming line-haul cargo to receive at branch.' : 'No loose parcels in hub. Complete a First-Mile manifestation first!' }}</p>
+        <p>
+          {{ isLocalBranch ? 'No incoming line-haul cargo to receive at branch.' : 'No loose parcels in hub. Complete a First-Mile manifestation first!' }}
+        </p>
       </div>
 
       <div v-else class="overflow-x-auto">
@@ -239,14 +238,8 @@ async function handleHandheldReceive(parcel: any) {
                 <UBadge color="info" variant="subtle">{{ parcel.status }}</UBadge>
               </td>
               <td v-if="isLocalBranch" class="p-3 text-right">
-                <UButton 
-                  size="xs" 
-                  color="success" 
-                  variant="solid" 
-                  icon="i-lucide-scan"
-                  :loading="scanningId === parcel.id"
-                  @click="handleHandheldReceive(parcel)"
-                >
+                <UButton size="xs" color="success" variant="solid" icon="i-lucide-scan"
+                  :loading="scanningId === parcel.id" @click="handleHandheldReceive(parcel)">
                   Scan & Receive to Branch
                 </UButton>
               </td>

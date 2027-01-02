@@ -236,6 +236,29 @@ function initRouteMap(schedule: any, routeGeoJson: any = null, containerId = 'ro
         })
       }
 
+      // 5. Plot Delivery Customer Drop-Off Stops (D1, D2...) if delivery parcels exist
+      const deliveryParcelsList = schedule.delivery?.parcels || schedule.parcels || []
+      if (schedule.scheduledFor === 'Delivery' && deliveryParcelsList.length > 0) {
+        deliveryParcelsList.forEach((parcel: any, index: number) => {
+          const dropOffLoc = parcel.recipientLocation || parcel.customerLocation || parcel.destinationLocation
+          const coords = dropOffLoc?.coordinates
+          const customerName = parcel.recipientName || parcel.customerName || 'Customer Drop'
+
+          if (coords && Array.isArray(coords) && coords.length >= 2) {
+            const el = document.createElement('div')
+            el.className = 'w-7 h-7 bg-emerald-500 rounded-full border-2 border-white shadow-lg flex items-center justify-center text-white text-xs font-bold'
+            el.innerHTML = `<span>D${index + 1}</span>`
+
+            new maplibregl.Marker({ element: el })
+              .setLngLat(coords)
+              .setPopup(new maplibregl.Popup().setHTML(`<div class="p-1 text-gray-900 font-bold text-xs">Drop-Off D${index + 1}: ${customerName}</div>`))
+              .addTo(map)
+
+            bounds.extend(coords)
+          }
+        })
+      }
+
       map.fitBounds(bounds, { padding: 60 })
     }
   })
@@ -257,7 +280,7 @@ function interpolatePosition(p1: [number, number], p2: [number, number], t: numb
   return [lng, lat]
 }
 
-async function simulateManifestation(schedule: any, isResuming = false) {
+async function simulateManifest(schedule: any, isResuming = false) {
   const scheduleId = schedule.id
   const isLinehaul = schedule.scheduledFor === 'Linehaul'
 
@@ -289,7 +312,7 @@ async function simulateManifestation(schedule: any, isResuming = false) {
   const coords = routeGeoJson.coordinates
   let segmentIndex = activeSegmentIndex.value || 0
   let progress = activeProgress.value || 0
-  const speedFactor = 1.5
+  const speedFactor = 1.0
   let frameCount = 0
 
   const parcelsList = schedule.manifest?.parcels || schedule.parcels || []
@@ -367,7 +390,7 @@ async function simulateManifestation(schedule: any, isResuming = false) {
         toast.add({ title: 'Completion Failed', description: err?.data?.message || 'Could not finalize transport completion.', color: 'error' })
       }
     }
-  }, 40)
+  }, 1)
 }
 
 let simulationInterval: any = null
@@ -420,7 +443,7 @@ async function confirmParcelPickup() {
 
     // Resume simulation so the vehicle finishes its route glide back to the facility
     if (schedule) {
-      simulateManifestation(schedule, true)
+      simulateManifest(schedule, true)
     }
   } catch (err) {
     toast.add({ title: 'Update Failed', description: 'Could not update parcel status.', color: 'error' })
@@ -449,7 +472,7 @@ async function simulateLinehaul(schedule: any) {
   const coords = routeGeoJson.coordinates
   let segmentIndex = 0
   let progress = 0
-  const speedFactor = 1.5
+  const speedFactor = 1.0
   let frameCount = 0
 
   const interval = setInterval(async () => {
@@ -492,7 +515,7 @@ async function simulateLinehaul(schedule: any) {
         toast.add({ title: 'Arrival Update Failed', description: err?.data?.message || 'Could not update transport arrival status.', color: 'error' })
       }
     }
-  }, 30)
+  }, 1)
 }
 
 async function simulateBackhaul(schedule: any) {
@@ -517,7 +540,7 @@ async function simulateBackhaul(schedule: any) {
   const coords = routeGeoJson.coordinates
   let segmentIndex = 0
   let progress = 0
-  const speedFactor = 1.5
+  const speedFactor = 1.0
   let frameCount = 0
 
   const interval = setInterval(async () => {
@@ -561,7 +584,7 @@ async function simulateBackhaul(schedule: any) {
         toast.add({ title: 'Backhaul Update Failed', description: err?.data?.message || 'Could not complete backhaul return milestone.', color: 'error' })
       }
     }
-  }, 30)
+  }, 1)
 }
 
 const pendingSchedules = computed(() => {
@@ -577,37 +600,45 @@ const pendingSchedules = computed(() => {
   })
 })
 
-async function simulateDelivery(schedule: any) {
+async function simulateDelivery(schedule: any, isResuming = false) {
   const scheduleId = schedule.id
   activeScheduleType.value = schedule.scheduledFor || 'Delivery'
-  const routeGeoJson = activeRoutes.value[scheduleId] || schedule.route
-  let map = maps.value[scheduleId]
-  let marker = markers.value[scheduleId]
 
-  if (!map && routeGeoJson) {
-    initMap(schedule, routeGeoJson)
-    await nextTick()
-    map = maps.value[scheduleId]
-    marker = markers.value[scheduleId]
+  if (schedule.returnedAt || schedule.arrivedAt || schedule.offloadedAt) {
+    toast.add({ title: 'Already Completed', description: 'This delivery mission has already been completed.', color: 'info' })
+    return
   }
+
+  const map = routeMapInstance || maps.value[scheduleId]
+  const marker = markers.value[scheduleId]
+  const routeGeoJson = schedule.route || schedule.networkLeg?.route || activeRoutes.value[scheduleId]
 
   if (!map || !marker || !routeGeoJson?.coordinates) {
     toast.add({ title: 'Simulation Error', description: 'Route not loaded on map.', color: 'error' })
     return
   }
 
+  if (simulationInterval) {
+    clearInterval(simulationInterval)
+    simulationInterval = null
+  }
+
   simulatingId.value = scheduleId
-  toast.add({ title: 'Delivery Started 🚚', description: 'Vehicle navigating delivery route...', color: 'info' })
+
+  if (!isResuming) {
+    toast.add({ title: 'Delivery Started 🚚', description: 'Vehicle navigating delivery route...', color: 'info' })
+  }
 
   const coords = routeGeoJson.coordinates
-  let segmentIndex = activeScheduleId.value === scheduleId ? activeSegmentIndex.value : 0
-  let progress = activeScheduleId.value === scheduleId ? activeProgress.value : 0
-  const speedFactor = 1
+  let segmentIndex = activeScheduleId.value === scheduleId ? (activeSegmentIndex.value || 0) : 0
+  let progress = activeScheduleId.value === scheduleId ? (activeProgress.value || 0) : 0
+  const speedFactor = 1.0
   let frameCount = 0
 
-  const undeliveredParcels = (schedule.parcels || []).filter((p: any) => p.status !== 'Delivered')
+  simulationInterval = setInterval(async () => {
+    const parcelsList = schedule.delivery?.parcels || schedule.parcels || []
+    const undeliveredParcels = parcelsList.filter((p: any) => p.status !== 'Delivered')
 
-  const interval = setInterval(async () => {
     if (segmentIndex < coords.length - 1) {
       const p1 = coords[segmentIndex]
       const p2 = coords[segmentIndex + 1]
@@ -617,26 +648,28 @@ async function simulateDelivery(schedule: any) {
       marker.setLngLat(currentPos)
       map.panTo(currentPos)
 
-      if (segmentIndex > 2 && undeliveredParcels.length > 0) {
+      // Only check customer stops if there are still undelivered parcels
+      if (undeliveredParcels.length > 0) {
         for (const parcel of undeliveredParcels) {
-          if (parcel.customerLocation?.coordinates) {
-            const customerCoord = parcel.customerLocation.coordinates
-            const distance = getDistanceFromLatLonInMeters(currentPos, customerCoord)
+          const recipientCoord = parcel.recipientLocation?.coordinates
 
-            if (distance < 50) {
-              clearInterval(interval)
+          if (recipientCoord && Array.isArray(recipientCoord) && recipientCoord.length >= 2) {
+            const distance = getDistanceFromLatLonInMeters(currentPos, recipientCoord as [number, number])
+
+            if (distance < 120) {
+              clearInterval(simulationInterval)
+              simulationInterval = null
 
               activeScheduleId.value = scheduleId
               activeParcel.value = parcel
-              activeStoreName.value = parcel.customerName || 'Customer Drop'
+              activeStoreName.value = parcel.customerName || parcel.customer?.name || parcel.recipientName || 'Customer Drop'
               activeSegmentIndex.value = segmentIndex
               activeProgress.value = progress
-              activeCoords.value = coords
               isModalOpen.value = true
 
               toast.add({
                 title: 'Arrived at Customer Location! 📦',
-                description: `Vehicle arrived at ${parcel.customerName}'s address. Confirming drop-off.`,
+                description: `Vehicle arrived at ${activeStoreName.value}. Confirm parcel delivery.`,
                 color: 'warning',
                 icon: 'i-lucide-map-pin'
               })
@@ -648,11 +681,7 @@ async function simulateDelivery(schedule: any) {
 
       frameCount++
       if (frameCount % 10 === 0) {
-        try {
-          await storeTelemetry(scheduleId, { longitude: currentPos[0], latitude: currentPos[1] }).catch(() => { })
-        } catch (err) {
-          console.warn('Delivery telemetry ping failed:', err)
-        }
+        await storeTelemetry(scheduleId, { longitude: currentPos[0], latitude: currentPos[1] }).catch(() => { })
       }
 
       progress += speedFactor
@@ -661,33 +690,50 @@ async function simulateDelivery(schedule: any) {
         segmentIndex++
       }
     } else {
-      // Vehicle has arrived back at the facility (end of route)
-      clearInterval(interval)
+      clearInterval(simulationInterval)
+      simulationInterval = null
       simulatingId.value = null
 
-      try {
-        const deliveryCode = schedule.deliveryCode
-        if (deliveryCode) {
-          await arrivedDelivery(deliveryCode)
-        }
+      // try {
+      //   const deliveryCode = schedule.deliveryCode || schedule.delivery?.code
+      //   if (deliveryCode) {
+      //     await arrivedDelivery(deliveryCode)
+      //   }
 
-        activeStatuses.value[scheduleId] = 'Arrived'
-        schedule.deliveryStatus = 'Arrived'
+      //   activeStatuses.value[scheduleId] = 'Arrived'
+      //   schedule.deliveryStatus = 'Arrived'
+      //   isRouteModalOpen.value = false
+
+      //   toast.add({
+      //     title: 'Vehicle Arrived Back at Facility! 🎉',
+      //     description: 'Delivery run fully completed and vehicle checked in.',
+      //     color: 'success',
+      //     icon: 'i-lucide-check-circle'
+      //   })
+
+      //   await refresh()
+      // } catch (err: any) {
+      //   toast.add({
+      //     title: 'Arrival Failed',
+      //     description: err?.data?.message || 'Could not finalize vehicle arrival.',
+      //     color: 'error'
+      //   })
+      // }
+
+      try {
+        await returnFleetTransport(schedule.id)
+
+        isRouteModalOpen.value = false
 
         toast.add({
-          title: 'Vehicle Arrived Back at Facility! 🎉',
+          title: 'Mission Completed! 🎉',
           description: 'Delivery run fully completed and vehicle checked in.',
           color: 'success',
           icon: 'i-lucide-check-circle'
         })
-
         await refresh()
       } catch (err: any) {
-        toast.add({
-          title: 'Arrival Failed',
-          description: err?.data?.message || 'Could not finalize vehicle arrival.',
-          color: 'error'
-        })
+        toast.add({ title: 'Completion Failed', description: err?.data?.message || 'Could not finalize transport completion.', color: 'error' })
       }
     }
   }, 30)
@@ -698,8 +744,16 @@ async function confirmParcelDelivery() {
   const scheduleId = activeScheduleId.value
   if (!parcel || !scheduleId) return
 
+  if (simulationInterval) {
+    clearInterval(simulationInterval)
+    simulationInterval = null
+  }
+
+  isModalOpen.value = false
+
   try {
-    await markAsDelivered(parcel.trackingNumber)
+    const res: any = await markAsDelivered(parcel.trackingNumber)
+    const updatedParcel = res.data || res
 
     toast.add({
       title: 'Parcel Delivered! ✅',
@@ -708,42 +762,40 @@ async function confirmParcelDelivery() {
       icon: 'i-lucide-check-check'
     })
 
+    if (updatedParcel?.delivery?.status === 'Completed') {
+      toast.add({
+        title: 'Delivery Run Completed! 🏁',
+        description: `Delivery ${updatedParcel.delivery.code} is fully completed. All parcels dropped off!`,
+        color: 'success',
+        icon: 'i-lucide-flag'
+      })
+    }
+
     const schedule = schedules.value.find((s: any) => s.id === scheduleId)
-    if (schedule && schedule.parcels) {
-      const found = schedule.parcels.find((p: any) => p.id === parcel.id)
-      if (found) {
-        found.status = 'Delivered'
+    const parcelsList = schedule?.delivery?.parcels || schedule?.parcels || []
+    const found = parcelsList.find((p: any) => p.id === parcel.id)
+    if (found) {
+      found.status = 'Delivered'
+    }
+
+    if (updatedParcel?.delivery?.status === 'Completed') {
+      if (schedule) {
+        schedule.deliveryStatus = 'Completed'
       }
     }
 
-    isModalOpen.value = false
-
-    // Check if this was the last undelivered parcel
-    const remainingUndelivered = (schedule?.parcels || []).filter((p: any) => p.status !== 'Delivered')
-    if (remainingUndelivered.length === 0) {
-      try {
-        const deliveryCode = schedule.deliveryCode || schedule.deliveryCodes
-        if (deliveryCode) {
-          await completedDelivery(deliveryCode)
-          schedule.deliveryStatus = 'Completed'
-
-          toast.add({
-            title: 'Delivery Run Completed! 🏁',
-            description: 'All parcels delivered. Delivery marked as Completed! Vehicle returning to hub.',
-            color: 'success',
-            icon: 'i-lucide-flag'
-          })
-        }
-      } catch (err: any) {
-        console.warn('Delivery completion trigger failed:', err)
-      }
-    }
+    activeSegmentIndex.value = (activeSegmentIndex.value || 0) + 1
+    activeProgress.value = 0
 
     if (schedule) {
-      simulateDelivery(schedule)
+      simulateDelivery(schedule, true)
     }
-  } catch (err) {
-    toast.add({ title: 'Update Failed', description: 'Could not update parcel status.', color: 'error' })
+  } catch (err: any) {
+    toast.add({
+      title: 'Update Failed',
+      description: err?.data?.message || 'Could not update parcel status.',
+      color: 'error'
+    })
   }
 }
 
@@ -807,8 +859,10 @@ function handleModalSimulation(schedule: any) {
     simulateBackhaul(schedule)
   } else if (type.includes('linehaul')) {
     simulateLinehaul(schedule)
+  } else if (type.includes('delivery')) {
+    simulateDelivery(schedule)
   } else {
-    simulateManifestation(schedule)
+    simulateManifest(schedule)
   }
 }
 </script>
@@ -833,10 +887,10 @@ function handleModalSimulation(schedule: any) {
           </div>
 
           <div
-            v-if="!(viewingRouteSchedule?.manifest?.status === 'Completed' || viewingRouteSchedule?.linehaul?.status === 'Completed' || viewingRouteSchedule?.arrivedAt || viewingRouteSchedule?.returnedAt || viewingRouteSchedule?.offloadedAt)"
+            v-if="!(viewingRouteSchedule?.manifest?.status === 'Completed' || viewingRouteSchedule?.linehaul?.status === 'Completed' || viewingRouteSchedule?.deliveryStatus === 'Completed' || viewingRouteSchedule?.arrivedAt || viewingRouteSchedule?.returnedAt || viewingRouteSchedule?.offloadedAt)"
             class="pt-2 border-t border-gray-800 space-y-2">
             <UButton
-              :label="viewingRouteSchedule?.dispatchedAt ? (isLineHaulMission ? getLinehaulButtonLabel(viewingRouteSchedule) : 'Simulate Manifestation') : 'Dispatch Required Before Simulation'"
+              :label="viewingRouteSchedule?.dispatchedAt ? (isLineHaulMission ? getLinehaulButtonLabel(viewingRouteSchedule) : (viewingRouteSchedule?.scheduledFor === 'Delivery' ? 'Simulate Delivery Run' : 'Simulate Manifest')) : 'Dispatch Required Before Simulation'"
               :color="viewingRouteSchedule?.dispatchedAt ? 'secondary' : 'neutral'" variant="subtle"
               icon="i-lucide-play-circle" block size="lg" :disabled="!viewingRouteSchedule?.dispatchedAt"
               :loading="simulatingId === viewingRouteSchedule?.id || simulatingLinehaulId === viewingRouteSchedule?.id"
@@ -972,8 +1026,8 @@ function handleModalSimulation(schedule: any) {
             <UButton
               v-if="((activeStatuses[schedule.id] || schedule.manifestStatus) === 'Accumulating') && schedule.scheduledFor === 'Manifest'"
               block color="secondary" variant="subtle" icon="i-lucide-play-circle"
-              :loading="simulatingId === schedule.id" @click="simulateManifestation(schedule)">
-              Simulate Manifestation (Run Vehicle Pickup)
+              :loading="simulatingId === schedule.id" @click="simulateManifest(schedule)">
+              Simulate Manifest (Run Vehicle Pickup)
             </UButton>
 
             <!-- Delivery Simulation Button -->
@@ -1002,7 +1056,7 @@ function handleModalSimulation(schedule: any) {
 
             <!-- Manifest Success Banner -->
             <div
-              v-if="schedule.scheduledFor !== 'Linehaul' && schedule.scheduledFor !== 'Backhaul' && schedule.offloadedAt"
+              v-if="schedule.scheduledFor !== 'Linehaul' && schedule.scheduledFor !== 'Backhaul' && schedule.scheduledFor !== 'Delivery' && schedule.offloadedAt"
               class="bg-emerald-950/40 border border-emerald-500/30 p-4 rounded-xl flex items-center gap-3 text-emerald-400 mt-4">
               <UIcon name="i-lucide-check-circle-2" class="w-6 h-6 shrink-0" />
               <div>
@@ -1013,7 +1067,7 @@ function handleModalSimulation(schedule: any) {
 
             <!-- Offload Button for Completed Manifests -->
             <div
-              v-if="schedule.scheduledFor !== 'Backhaul' && schedule.scheduledFor !== 'Linehaul' && (schedule.returnedAt || schedule.manifest?.status === 'Completed') && !schedule.offloadedAt"
+              v-if="schedule.scheduledFor !== 'Backhaul' && schedule.scheduledFor !== 'Linehaul' && schedule.scheduledFor !== 'Delivery' && (schedule.returnedAt || schedule.manifest?.status === 'Completed') && !schedule.offloadedAt"
               class="pt-2">
               <UButton block color="secondary" variant="solid" icon="i-lucide-package-check"
                 :loading="offloadingId === schedule.id" @click="handleDirectOffload(schedule)">
@@ -1064,7 +1118,7 @@ function handleModalSimulation(schedule: any) {
               @click="handleDispatchAndAllocate(schedule)">
               {{
                 schedule.scheduledFor === 'Linehaul' ? 'Dispatch Linehaul Mission' :
-                  schedule.scheduledFor === 'Backhaul' ? 'Dispatch Backhaul Mission' :
+                  schedule.scheduledFor === 'Backhaul' ? 'Dispatch Backhaul' :
                     'Dispatch and Allocate'
               }}
             </UButton>

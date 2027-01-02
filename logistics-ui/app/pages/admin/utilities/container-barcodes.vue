@@ -308,6 +308,27 @@ const handleSealBarcode = async (barcode: ContainerBarcode) => {
   }
 }
 
+const handleUnbagBarcode = async (barcode: ContainerBarcode) => {
+  transitioning.value = true
+  try {
+    const res: any = await unbagContainerBarcode(barcode.id)
+    toast.add({
+      title: 'Container Unbagged! 📦',
+      description: res.message || `Barcode ${barcode.code} status updated to Unbagged.`,
+      color: 'success'
+    })
+    await loadBarcodes()
+  } catch (err: any) {
+    toast.add({
+      title: 'Unbag Failed',
+      description: err?.data?.message || 'Could not unbag container barcode.',
+      color: 'error'
+    })
+  } finally {
+    transitioning.value = false
+  }
+}
+
 const openScanBagModal = (barcode: ContainerBarcode) => {
   scanningBarcode.value = barcode
   scanInput.value = ''
@@ -599,6 +620,11 @@ headerActions.value = h(UButton, {
               <UButton v-if="row.original.status === 'Open' || row.original.status === 'Full'" size="xs" color="warning"
                 variant="ghost" icon="i-lucide-lock" title="Seal Container Barcode" :loading="transitioning"
                 @click="handleSealBarcode(row.original)" />
+
+              <!-- Unbag Button (Appears only if Delivered) -->
+              <UButton v-if="row.original.status === 'Delivered'" size="xs" color="info" variant="ghost"
+                icon="i-lucide-package-open" title="Unbag Container Barcode" :loading="transitioning"
+                @click="handleUnbagBarcode(row.original)" />
 
               <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-printer"
                 :loading="printingId === row.original.id" @click="handlePrintLabel(row.original.id)" />

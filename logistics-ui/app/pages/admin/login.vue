@@ -1,6 +1,4 @@
 <script setup>
-// import * as z from 'zod'
-// import type { FormSubmitEvent, AuthFormField } from '@nuxt/ui'
 
 definePageMeta({
   layout: 'auth'

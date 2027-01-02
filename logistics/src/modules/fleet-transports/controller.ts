@@ -30,7 +30,7 @@ export async function indexFleetTransportHandler(
 ) {
   return reply.status(200).send({
     message: 'Fleet Transports retrieved successfully.',
-    data: await indexFleetTransport(request.server)
+    data: await indexFleetTransport(request.server, request.user.assignedFacilityId)
   })
 }
 

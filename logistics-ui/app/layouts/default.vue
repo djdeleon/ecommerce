@@ -231,6 +231,11 @@ function getItems(state: 'collapsed' | 'expanded') {
               to: '/admin/fulfillment-sortation/sorting-batches'
             },
             {
+              label: 'Conveyor & Tunnel Scan',
+              icon: 'i-lucide-scan',
+              to: '/admin/fulfillment-sortation/conveyor'
+            },
+            {
               label: 'Manual Sort & Bagging',
               icon: 'i-lucide-package-plus',
               to: '/admin/fulfillment-sortation/manual-sort'

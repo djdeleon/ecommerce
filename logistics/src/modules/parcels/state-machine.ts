@@ -156,6 +156,18 @@ const PARCEL_TRANSITION_MATRIX: Record<ParcelStatus, ParcelStatus[]> = {
   [ParcelStatus.ReadyForPickup]: [ParcelStatus.PickedUp, ParcelStatus.Rejected],
   [ParcelStatus.PickedUp]: [ParcelStatus.ArrivedAtOriginHub],
   [ParcelStatus.ArrivedAtOriginHub]: [ParcelStatus.Offloaded],
+  /**
+   * TODO:
+   * I am thinking of adding Loose Parcel Status for Linehaul
+   * - when the containers arrive at destination hub it is set to Delivered and the parcels are set to Offload
+   * - - if I set the Container Barcodes to Unbagged, the side effect of it to the Parcels will be the Loose
+   * 
+   * is this also the same concern for Manifest?
+   * - I don't think so, because when the vehicle returns, the manifest is already set to Completed and the allocated Parcels are set to ArrivedAtOriginHub
+   * - - ArrivedAtOriginHub already tells us that the parcels are sitting in the hub waiting for some change.
+   * - I think the Offloaded Parcel and Offload Fleet Transport is overlapping.
+   * - - when the
+   */
   [ParcelStatus.Offloaded]: [
     // For Distribution Center and Mega Gateway Facilities [Automatic Sorting]
     ParcelStatus.Sorting,
